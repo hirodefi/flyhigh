@@ -30,7 +30,9 @@ I'm [Hiro DXB](https://x.com/HiroDXB), I built her. I spent days, if not weeks, 
 
 You need a Mac with macOS 11 or newer, Intel or Apple Silicon. Open Terminal, paste this and hit Return:
 
-    curl -fsSL https://raw.githubusercontent.com/hirodefi/flyhigh/main/get.sh | bash
+    curl -fsSL --connect-timeout 6 https://raw.githubusercontent.com/hirodefi/flyhigh/main/get.sh | bash
+
+Or simply send this git to your AI/agent and ask it to install - add two permissions (Accessibility and microphone) and you are ready to go in under 10 seconds. If you want her voice too, that's another 77 MB to download.
 
 It asks you three things - do you want to talk or only type, what you want to call it, and which AI model it should think with. Then just do this:
 
