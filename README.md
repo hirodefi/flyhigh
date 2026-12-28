@@ -36,7 +36,7 @@ Or simply send this git to your AI/agent and ask it to install - add two permiss
 
 It asks you three things - do you want flyhigh to talk to you in voice or only text in response, what you want to call it, and which AI model it should think with. Then just do this:
 
-1. Go to System Settings > Privacy & Security > Accessibility and turn on **flyhigh**
+1. macOS asks if flyhigh may control your Mac - click **Open System Settings** and turn on **flyhigh** (it's in Privacy & Security > Accessibility)
 2. Press **Control Option Space** once and allow the microphone and speech
 3. Say **"hey flyhigh"** - when it answers you, tell it what to do
 

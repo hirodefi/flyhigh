@@ -23,11 +23,11 @@ cp "flyhigh-$A" "$APP/Contents/MacOS/flyhigh.new"; chmod 755 "$APP/Contents/MacO
 "$APP/Contents/MacOS/flyhigh" icon "$APP/Contents/Resources/flyhigh.icns" || true; cp "$HERE/brain.sh" "$APP/Contents/Resources/brain.sh"      # it draws its own icon
 cat > "$APP/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>$ID</string><key>CFBundleName</key><string>flyhigh</string><key>CFBundleDisplayName</key><string>flyhigh</string><key>CFBundleIconFile</key><string>flyhigh</string><key>CFBundleExecutable</key><string>flyhigh</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHumanReadableCopyright</key><string>flyhigh, built by Hiro DXB</string><key>CFBundleShortVersionString</key><string>1.1.2</string><key>LSMinimumSystemVersion</key><string>11.0</string><key>LSUIElement</key><true/><key>NSHighResolutionCapable</key><true/><key>NSMicrophoneUsageDescription</key><string>flyhigh hears the task you speak. While idle it only waits for a wake phrase.</string><key>NSSpeechRecognitionUsageDescription</key><string>flyhigh turns your spoken task into words on this Mac, with the Mac's own speech.</string></dict></plist>
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>$ID</string><key>CFBundleName</key><string>flyhigh</string><key>CFBundleDisplayName</key><string>flyhigh</string><key>CFBundleIconFile</key><string>flyhigh</string><key>CFBundleExecutable</key><string>flyhigh</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHumanReadableCopyright</key><string>flyhigh, built by Hiro DXB</string><key>CFBundleShortVersionString</key><string>1.1.3</string><key>LSMinimumSystemVersion</key><string>11.0</string><key>LSUIElement</key><true/><key>NSHighResolutionCapable</key><true/><key>NSMicrophoneUsageDescription</key><string>flyhigh hears the task you speak. While idle it only waits for a wake phrase.</string><key>NSSpeechRecognitionUsageDescription</key><string>flyhigh turns your spoken task into words on this Mac, with the Mac's own speech.</string></dict></plist>
 P
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
 # Sign with the Mac's own ad-hoc signer unless a fixed local signer is there, so the Accessibility tick survives new builds.
-KC="$HOME/.flyhigh/sign.keychain-db"; if [ -f "$KC" ] && security unlock-keychain -p flyhigh "$KC" 2>/dev/null && codesign --force --keychain "$KC" --sign "$(security find-identity "$KC" | awk '/\) [0-9A-F]+ /{print $2; exit}')" --identifier $ID "$APP" 2>/dev/null; then :; else codesign --force --sign - --identifier $ID "$APP"; fi
+KC="$HOME/.flyhigh/sign.keychain-db"; if [ -f "$KC" ] && security unlock-keychain -p flyhigh "$KC" 2>/dev/null && codesign --force --keychain "$KC" --sign "$(security find-identity "$KC" | awk '/\) [0-9A-F]+ /{print $2; exit}')" --identifier $ID "$APP" 2>/dev/null; then :; else codesign --force --sign - --identifier $ID "$APP" 2>/dev/null; tccutil reset Accessibility $ID >/dev/null 2>&1 || true; fi      # each version is a new program to macOS: an old tick would look on and not work
 [ -f "$HOME/.flyhigh/config" ] || { cat > "$HOME/.flyhigh/config" <<C
 # The brain is whatever AI model you like; it is not part of flyhigh. One of:
 #   brain = local      an open model on this Mac through a model server          model = its name
@@ -79,7 +79,7 @@ if [ -t 0 ] && ! grep -q '^nickname *=' "$HOME/.flyhigh/config"; then
   launchctl kickstart -k gui/$(id -u)/$ID >/dev/null 2>&1 || true
 fi
 echo "Installed ($A, $(du -k "$APP/Contents/MacOS/flyhigh" | cut -f1) KB)."
-echo "1. Turn on flyhigh in System Settings, Privacy & Security, Accessibility."
+echo "1. macOS asks if flyhigh may control this Mac: click Open System Settings and turn on flyhigh."
 echo "2. Press Control Option Space and say or type what you want done."
 [ -f "$HOME/.flyhigh/voice/voice.onnx" ] || echo "3. Want her to answer in voice later? Run the install line again, ending with: | bash -s voice"
 echo "Check it any time with: ~/.local/bin/flyhigh doctor"

@@ -105,6 +105,7 @@ static BOOL chat(int kind) {
 double say_wait(const char *s) { @autoreleasepool { speak(s); double end = now() + 20000; while (talking && now() < end) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.02]]; return saidfirst ? saidfirst - said0 : -1; } }
 
 // ---- the window
+static void permit(void);
 @interface Panel : NSPanel @end
 @implementation Panel - (BOOL)canBecomeKeyWindow { return YES; } @end
 @interface Dot : NSButton @end
@@ -197,7 +198,7 @@ static const double W = 360, GAP = 16, PAD = 8, DOT = 56;      // only the icon 
   int w = wake(t); if (w && !t[w]) return; if (t[w]) [self launch:@(t + w)];
 }
 - (void)launch:(NSString *)t {
-  if (!t) return; [self card:t kind:YOU]; if (!trusted()) { [self reveal]; [self card:@"I need the Accessibility permission: System Settings, Privacy & Security, Accessibility, flyhigh" kind:BAD]; return; }
+  if (!t) return; [self card:t kind:YOU]; if (!trusted()) { permit(); [self reveal]; [self card:@"I need the Accessibility permission: System Settings, Privacy & Security, Accessibility, flyhigh" kind:BAD]; return; }
   [self release_keys]; queued++; int e = epoch;
   dispatch_async(q, ^{ if (e == epoch) { dispatch_sync(dispatch_get_main_queue(), ^{ self->filled = NO; self->job_no++; self->asked = t; }); work(t.UTF8String); char *s = strdup(spoken); MAIN(if (e == self->epoch) [self tell:@(s) ?: @"Done"]; free(s);) } MAIN(queued--;) });
 }
@@ -298,12 +299,13 @@ int ask_person(const char *q) { @autoreleasepool {     // the alert, or a spoken
 } }
 void voice_doctor(void) { @autoreleasepool { Class R = lazy(@"SFSpeechRecognizer"); SFSpeechRecognizer *r = [[R alloc] initWithLocale:NSLocale.currentLocale]; printf("Speech for %s: %s\n", NSLocale.currentLocale.localeIdentifier.UTF8String, !r ? "not supported" : r.supportsOnDeviceRecognition ? "understood on this Mac" : "sent to Apple to be understood (this Mac has no on-device model for it)"); char v[80]; conf("voice", v, sizeof v); if ((!*v || !strcasecmp(v, "own")) && deck_there()) { puts("Voice: our own, made on this Mac"); return; } AVSpeechSynthesisVoice *b = bestvoice(v) ?: bestvoice(""); printf("Voice: %s (%s)\n", b.name.UTF8String, b.quality == 3 ? "premium" : b.quality == 2 ? "enhanced" : "basic, a better one can be downloaded"); } }
 static OSStatus hotkey(EventHandlerCallRef a, EventRef b, void *c) { [me hot]; return 0; }
+static void permit(void) { if (!trusted()) AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES}); }      // asking is what puts flyhigh in the list in System Settings
 int app(void) { @autoreleasepool {
   NSString *id = NSBundle.mainBundle.bundleIdentifier; if (id) for (NSRunningApplication *a in [NSRunningApplication runningApplicationsWithBundleIdentifier:id]) if (a.processIdentifier != getpid()) return 0;       // one is enough
   app_mode = 1; NSApplication *a = NSApplication.sharedApplication; a.activationPolicy = NSApplicationActivationPolicyAccessory; me = [Fly new]; a.delegate = me;
-  EventTypeSpec t = {kEventClassKeyboard, kEventHotKeyPressed}; InstallEventHandler(GetApplicationEventTarget(), hotkey, 1, &t, 0, 0); EventHotKeyRef k; if (RegisterEventHotKey(kVK_Space, controlKey | optionKey, (EventHotKeyID){'AH07', 1}, GetApplicationEventTarget(), 0, &k)) logline("the hot key is taken by another app");
+  EventTypeSpec t = {kEventClassKeyboard, kEventHotKeyPressed}; InstallEventHandler(GetApplicationEventTarget(), hotkey, 1, &t, 0, 0); EventHotKeyRef k; if (RegisterEventHotKey(kVK_Space, controlKey | optionKey, (EventHotKeyID){'FLYH', 1}, GetApplicationEventTarget(), 0, &k)) logline("the hot key is taken by another app");
   [NSWorkspace.sharedWorkspace.notificationCenter addObserver:me selector:@selector(again) name:NSWorkspaceDidWakeNotification object:nil];
-  door_open(); MAIN([me ear]; [me mind]; if (by_person) { [me listen]; [me greet]; }) [a run]; } return 0; }
+  door_open(); permit(); MAIN([me ear]; [me mind]; if (by_person) { [me listen]; [me greet]; }) [a run]; } return 0; }
 
 // The icon is drawn, not shipped: a dark rounded square with two arrows, in every size macOS asks for.
 static CGImageRef logo(int size) {

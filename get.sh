@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installs flyhigh, built by Hiro DXB. Downloads the ready-made app, checks it, and starts it. Add "voice" to talk with it, "remove" to take it off again.
 set -e; [ "$(uname -s)" = Darwin ] || { echo "flyhigh works on a Mac only."; exit 1; }
-V=1.1.2; SUM=6fec3d56f96b44e6cc9d473c4c0360ac0a060cfac7a7e24b8fcf58738cdd978c
+V=1.1.3; SUM=055556bf4b3bd8004f7317fcc83cb55648211aca88bf13afd2e3c30bef6c7cb8
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; echo "Fetching flyhigh $V"
 curl -fsSL --connect-timeout 6 --retry 3 -o "$T/f.tar.gz" "https://github.com/hirodefi/flyhigh/releases/download/v$V/flyhigh.tar.gz"
 echo "$SUM  $T/f.tar.gz" | shasum -a 256 -c - >/dev/null || { echo "The download is not the expected file, so I stopped."; exit 1; }
