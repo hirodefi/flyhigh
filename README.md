@@ -34,7 +34,7 @@ You need a Mac with macOS 11 or newer, Intel or Apple Silicon. Open Terminal, pa
 
 Or simply send this git to your AI/agent and ask it to install - add two permissions (Accessibility and microphone) and you are ready to go in under 10 seconds. If you want her voice too, that's another 77 MB to download.
 
-It asks you three things - do you want to talk or only type, what you want to call it, and which AI model it should think with. Then just do this:
+It asks you three things - do you want flyhigh to talk to you in voice or only text in response, what you want to call it, and which AI model it should think with. Then just do this:
 
 1. Go to System Settings > Privacy & Security > Accessibility and turn on **flyhigh**
 2. Press **Control Option Space** once and allow the microphone and speech
@@ -42,7 +42,7 @@ It asks you three things - do you want to talk or only type, what you want to ca
 
 That's it.
 
-**Voice is optional.** If you only want to type and get things done, say no when it asks and you skip a 77 MB download. No microphone needed, just press Control Option Space and type. Changed your mind? Same line as above, but end it with `| bash -s voice`
+**Voice is optional.** Do you want flyhigh to talk to you in voice, or only text in response? Pick only text and you skip a 77 MB download. You can still speak or type to her, she just answers on the screen. Changed your mind? Same line as above, but end it with `| bash -s voice`
 
 Something not working? Run `~/.local/bin/flyhigh doctor` and it tells you what's wrong.
 Want it gone? Same line as above, but end it with `| bash -s remove`
@@ -76,6 +76,12 @@ You can talk over it too. It stops, listens to you, then carries on.
 ## Pick your own brain
 
 flyhigh is the system, the brain is up to you. Any AI model you like, and you can change it whenever you want. It's all in `~/.flyhigh/config`
+
+Already use an AI tool in Terminal? Just type its name when the installer asks, or any time later:
+
+    ~/.local/bin/flyhigh brain name-of-your-tool
+
+She finds it on your Mac, works out how to talk to it and sets it up herself. Add a model name after it if you want a certain one.
 
 An open model running on your Mac (a model server on port 11434):
 

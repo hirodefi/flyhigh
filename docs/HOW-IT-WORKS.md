@@ -7,6 +7,7 @@
 | src/mac.c | Acts: reads windows, clicks, types, talks to the brain, command line, the door for other programs |
 | src/app.m, app.h | The flyhigh window, the ear, which apps are there, habits, resting |
 | src/voice.c | Our own voice: the helper that makes the sound, and the deck that plays, pauses and drops it |
+| brain.sh | Finds an AI tool on this Mac by its name, reads its help, tries it and sets it as the brain. It knows no brands |
 | voice.sh | Fetches the voice files, checked by checksum |
 | src/mac.h | The few macOS functions we use, declared by hand, so it builds without Apple's toolkit |
 | test/test.c | Checks the core with pretend hands |

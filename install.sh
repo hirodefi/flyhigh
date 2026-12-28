@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs flyhigh for this user only. Run: bash install.sh      Remove: bash install.sh remove
-set -e; cd "$(dirname "$0")"
+set -e; cd "$(dirname "$0")"; HERE=$PWD
 [ "$(uname -s)" = Darwin ] || { echo "Run this on the Mac."; exit 1; }
 APP="$HOME/Applications/flyhigh.app"; BIN="$HOME/.local/bin"; ID=com.hirodxb.flyhigh
 # Stop the launch agent first so it cannot relaunch the app while the bundle is being rewritten (that race
@@ -20,10 +20,10 @@ case "$(uname -m)" in x86_64) A=x86_64;; *) A=aarch64;; esac
 [ -f "flyhigh-$A" ] || cd out 2>/dev/null || true; [ -f "flyhigh-$A" ] || { echo "Build it first: ./build.sh"; exit 1; }
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$BIN" "$HOME/.flyhigh"; chmod 700 "$HOME/.flyhigh"
 cp "flyhigh-$A" "$APP/Contents/MacOS/flyhigh.new"; chmod 755 "$APP/Contents/MacOS/flyhigh.new"; mv -f "$APP/Contents/MacOS/flyhigh.new" "$APP/Contents/MacOS/flyhigh"
-"$APP/Contents/MacOS/flyhigh" icon "$APP/Contents/Resources/flyhigh.icns" || true      # it draws its own icon
+"$APP/Contents/MacOS/flyhigh" icon "$APP/Contents/Resources/flyhigh.icns" || true; cp "$HERE/brain.sh" "$APP/Contents/Resources/brain.sh"      # it draws its own icon
 cat > "$APP/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>$ID</string><key>CFBundleName</key><string>flyhigh</string><key>CFBundleDisplayName</key><string>flyhigh</string><key>CFBundleIconFile</key><string>flyhigh</string><key>CFBundleExecutable</key><string>flyhigh</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHumanReadableCopyright</key><string>flyhigh, built by Hiro DXB</string><key>CFBundleShortVersionString</key><string>1.1.1</string><key>LSMinimumSystemVersion</key><string>11.0</string><key>LSUIElement</key><true/><key>NSHighResolutionCapable</key><true/><key>NSMicrophoneUsageDescription</key><string>flyhigh hears the task you speak. While idle it only waits for a wake phrase.</string><key>NSSpeechRecognitionUsageDescription</key><string>flyhigh turns your spoken task into words on this Mac, with the Mac's own speech.</string></dict></plist>
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>$ID</string><key>CFBundleName</key><string>flyhigh</string><key>CFBundleDisplayName</key><string>flyhigh</string><key>CFBundleIconFile</key><string>flyhigh</string><key>CFBundleExecutable</key><string>flyhigh</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHumanReadableCopyright</key><string>flyhigh, built by Hiro DXB</string><key>CFBundleShortVersionString</key><string>1.1.2</string><key>LSMinimumSystemVersion</key><string>11.0</string><key>LSUIElement</key><true/><key>NSHighResolutionCapable</key><true/><key>NSMicrophoneUsageDescription</key><string>flyhigh hears the task you speak. While idle it only waits for a wake phrase.</string><key>NSSpeechRecognitionUsageDescription</key><string>flyhigh turns your spoken task into words on this Mac, with the Mac's own speech.</string></dict></plist>
 P
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
 # Sign with the Mac's own ad-hoc signer unless a fixed local signer is there, so the Accessibility tick survives new builds.
@@ -45,8 +45,8 @@ KC="$HOME/.flyhigh/sign.keychain-db"; if [ -f "$KC" ] && security unlock-keychai
 # api = on           lets other programs of yours send it tasks through ~/.flyhigh/door
 C
 chmod 600 "$HOME/.flyhigh/config"; }
-F="$HOME/.flyhigh/config"      # only typing: no microphone and no voice. "voice" takes that back
-case "$FLYHIGH_MODE" in type) grep -q '^ear *=' "$F" || printf 'ear = off\nvoice = off\n' >> "$F";; voice) sed -i '' -e '/^ear = off$/d' -e '/^voice = off$/d' "$F";; esac
+F="$HOME/.flyhigh/config"      # only text in response. "voice" takes that back
+case "$FLYHIGH_MODE" in text) grep -q '^voice *=' "$F" || echo 'voice = off' >> "$F";; voice) sed -i '' -e '/^voice = off$/d' "$F";; esac
 ln -sf "$APP/Contents/MacOS/flyhigh" "$BIN/flyhigh"
 [ -f "$HOME/.flyhigh/voice/voice.onnx" ] && "$BIN/flyhigh" lines | tail -1      # her short lines, only the missing ones
 # Start at login and stay up: the hot key and "voice mode" work straight after a restart. Nothing shows in the Dock.
@@ -67,11 +67,13 @@ if [ -t 0 ] && ! grep -q '^nickname *=' "$HOME/.flyhigh/config"; then
   echo; echo "Hi, I'm flyhigh, your colleague: a light and fast system built by Hiro DXB."; printf "What do you want to call me? Pick a nickname, or press Return for flyhigh: "; read -r N; [ -z "$N" ] || "$BIN/flyhigh" nickname "$N"
   if ! grep -q '^brain *=' "$HOME/.flyhigh/config"; then
     C="$HOME/.flyhigh/config"; echo; echo "Which AI model should I think with? You can change it any time."
-    echo "  1  an open model on this Mac"; echo "  2  an API address and key"; echo "  3  a command on this Mac"; printf "Pick 1 to 3, or press Return to choose later: "; read -r K
+    echo "Type the name of the AI tool you use in Terminal and I set it up myself, or pick a number:"; echo "  1  an open model on this Mac"; echo "  2  an API address and key"; echo "  3  my own command"; printf "Name or number, or press Return to choose later: "; read -r K
     case "$K" in
       1) printf "Model name: "; read -r M; printf 'brain = local\nmodel = %s\n' "$M" >> "$C";;
       2) printf "Address (ends in /v1/chat/completions): "; read -r U; printf "Model name: "; read -r M; printf "Key (not shown): "; read -rs Q; echo; printf 'brain = api\nurl = %s\nmodel = %s\nkey = %s\n' "$U" "$M" "$Q" >> "$C";;
       3) printf "Command that reads a question and prints the answer: "; read -r U; printf 'brain = command\ncommand = %s\n' "$U" >> "$C";;
+      "") ;;
+      *) bash "$APP/Contents/Resources/brain.sh" "$K" || true;;
     esac
   fi
   launchctl kickstart -k gui/$(id -u)/$ID >/dev/null 2>&1 || true
@@ -79,5 +81,5 @@ fi
 echo "Installed ($A, $(du -k "$APP/Contents/MacOS/flyhigh" | cut -f1) KB)."
 echo "1. Turn on flyhigh in System Settings, Privacy & Security, Accessibility."
 echo "2. Press Control Option Space and say or type what you want done."
-[ -f "$HOME/.flyhigh/voice/voice.onnx" ] || echo "3. Want to talk with it later? Run the install line again, ending with: | bash -s voice"
+[ -f "$HOME/.flyhigh/voice/voice.onnx" ] || echo "3. Want her to answer in voice later? Run the install line again, ending with: | bash -s voice"
 echo "Check it any time with: ~/.local/bin/flyhigh doctor"
