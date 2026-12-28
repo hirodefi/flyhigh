@@ -1,10 +1,26 @@
 # flyhigh
 
-Hey, this is flyhigh - your colleague on the Mac. You talk, it does the work. Opens your apps, switches windows, types, clicks, sends messages, answers you and remembers things. Even when you're far away from your laptop with just an earphone in.
+**Can't afford Skydive? Don't have a big machine or a GPU?**
 
-I'm [Hiro DXB](https://x.com/HiroDXB), I built it. I spent days, if not weeks, on this one because I wanted something way lighter and faster than what's out there. The whole thing is around 200 KB, written in C and Objective-C, and it sleeps in a few MB of memory until you call it.
+Meet flyhigh - free, all the code is open, and I think she works better than anything you've used so far. Be on a call with her. Keep talking, and she still gets things done while you talk ;)
 
-It's free. Download it, fork it, use it.
+**What she can do**
+
+- Opens your apps, finds and switches between all your windows
+- Types, clicks and sends messages for you
+- Answers you out loud, and you can talk over her any time
+- Remembers what you tell her and what you two were doing
+- Works from across the room, with just an earphone in
+
+**Why she's great**
+
+- **Tiny but lethal** - the whole app is just a few hundred KB
+- **A drop of your RAM** - around 6 MB while she waits for you, around 160 MB more on a call because of her voice
+- **No GPU needed** - she runs on a normal Mac, even an old Intel one
+- **Fast** - time, date and battery come back instantly, no AI needed
+- **Any brain you like** - a model on your own Mac, any API or any command
+
+I'm [Hiro DXB](https://x.com/HiroDXB), I built her. I spent days, if not weeks, on this one because I wanted something way lighter and faster than what's out there. She's written in C and Objective-C. Download her, fork her, use her.
 
 ## Install
 
