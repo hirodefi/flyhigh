@@ -1,7 +1,7 @@
 #!/bin/bash
-# Installs flyhigh, invented and built by Hiro DXB. Downloads the ready-made app, checks it, and starts it. Add "remove" to take it off again.
+# Installs flyhigh, built by Hiro DXB. Downloads the ready-made app, checks it, and starts it. Add "remove" to take it off again.
 set -e; [ "$(uname -s)" = Darwin ] || { echo "flyhigh works on a Mac only."; exit 1; }
-V=1.0; SUM=84571e5a0193217450b03f869d4432870daaff28308134bcafbfa9ce920b7101
+V=1.0; SUM=3e3824deeebcf5917f3120c0ee2fb616e7027ed70c300e184a0a790dbbe02ae0
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; echo "Fetching flyhigh $V"
 curl -fsSL -o "$T/f.tar.gz" "https://github.com/hirodefi/flyhigh/releases/download/v$V/autohand007.tar.gz"
 echo "$SUM  $T/f.tar.gz" | shasum -a 256 -c - >/dev/null || { echo "The download is not the expected file, so I stopped."; exit 1; }

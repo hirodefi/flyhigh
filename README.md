@@ -2,7 +2,7 @@
 
 Hey, this is flyhigh - your colleague on the Mac. You talk, it does the work. Opens your apps, switches windows, types, clicks, sends messages, answers you and remembers things. Even when you're far away from your laptop with just an earphone in.
 
-I'm [Hiro DXB](https://x.com/HiroDXB), I invented and built it. I spent days, if not weeks, on this one because I wanted something way lighter and faster than what's out there. The whole thing is around 200 KB, written in C and Objective-C, and it sleeps in a few MB of memory until you call it.
+I'm [Hiro DXB](https://x.com/HiroDXB), I built it. I spent days, if not weeks, on this one because I wanted something way lighter and faster than what's out there. The whole thing is around 200 KB, written in C and Objective-C, and it sleeps in a few MB of memory until you call it.
 
 It's free. Download it, fork it, use it.
 
@@ -81,6 +81,6 @@ Why C? We tried the same job in C and in Blood 0.0.25 on my Intel Mac. C took 0.
 
 ## License
 
-Free for anything noncommercial. Change it, share it, build on it. Just two things stay in every copy - the name flyhigh, and that it was invented and built by Hiro DXB. Full text in [LICENSE](LICENSE).
+Free for anything noncommercial. Change it, share it, build on it. Just two things stay in every copy - the name flyhigh, and that it was built by Hiro DXB. Full text in [LICENSE](LICENSE).
 
 The voice is downloaded separately and has its own licenses: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0), [espeak-ng](https://github.com/espeak-ng/espeak-ng) (GPL 3) and a [Piper](https://github.com/rhasspy/piper) voice made from the [Hi-Fi-CAPTAIN](https://ast-astrec.nict.go.jp/en/release/hi-fi-captain/) recordings (CC BY-NC-SA 4.0).
