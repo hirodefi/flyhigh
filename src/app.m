@@ -116,15 +116,15 @@ static CGImageRef logo(int size);
 enum { STEP, GOOD, BAD, TALK, YOU };
 enum { ASLEEP, WAKE, BOX };
 @interface Fly : NSObject <NSTextFieldDelegate, NSApplicationDelegate> @end
-static Fly *me; static int state; static volatile int answer; static volatile BOOL asking;
+static CFStringRef ownmicrophone(void); static Fly *me; static int state; static volatile int answer; static volatile BOOL asking;
 enum { RATE = 16000 };                      // the last second is kept, so the first word is not lost
 @implementation Fly {
   Panel *win, *dot; BOOL open; NSTextField *field, *stats; NSButton *eye, *brainb; NSMutableArray<Card *> *cards; NSTimer *tick; double hideAt, statAt; uint32_t cpu[2]; BOOL statOn;
-  AudioQueueRef eng; SFSpeechRecognizer *rec; SFSpeechAudioBufferRecognitionRequest *req; SFSpeechRecognitionTask *job; float ring[RATE]; int rn, rp; pthread_mutex_t mu;
+  AudioQueueRef eng; AudioUnit can; dispatch_queue_t cq, q2; BOOL bare; volatile double cleanAt; float part[1600]; int pn_; SFSpeechRecognizer *rec; SFSpeechAudioBufferRecognitionRequest *req; SFSpeechRecognitionTask *job; float ring[RATE]; int rn, rp; pthread_mutex_t mu;
   double questionAt, earlyAt; BOOL filled; int job_no, mused; NSString *asked; double patience, loudAt, heardAt, typedAt; float hum, peak, echo; int over; BOOL trace, mixed; int loud, gen; BOOL waking; NSString *heard; volatile int queued; volatile int epoch; dispatch_queue_t q; BOOL gate, used; double busyAt, bornAt, openedAt; volatile double alive, soundful; double again_in; BOOL ownmic, ownbad; NSTimer *care;
 }
 static const double W = 360, GAP = 16, PAD = 8, DOT = 56;      // only the icon shows, at the bottom left. A click on it opens and closes the rest
-- (instancetype)init { self = [super init]; cards = [NSMutableArray new]; pthread_mutex_init(&mu, 0); q = dispatch_queue_create("work", DISPATCH_QUEUE_SERIAL); statOn = !confis("stats", "off"); gate = !confis("gate", "off"); trace = confis("trace", "on"); hum = .002; questionAt = -1e9; heard = @""; return self; }
+- (instancetype)init { self = [super init]; cards = [NSMutableArray new]; pthread_mutex_init(&mu, 0); q = dispatch_queue_create("work", DISPATCH_QUEUE_SERIAL); cq = dispatch_queue_create("echo", DISPATCH_QUEUE_SERIAL); q2 = dispatch_queue_create("clean", DISPATCH_QUEUE_SERIAL); statOn = !confis("stats", "off"); gate = !confis("gate", "off"); trace = confis("trace", "on"); hum = .002; questionAt = -1e9; heard = @""; return self; }
 - (NSTextField *)label:(NSRect)r size:(double)s { NSTextField *t = [[NSTextField alloc] initWithFrame:r]; t.bezeled = t.editable = t.selectable = t.drawsBackground = NO; t.font = [NSFont systemFontOfSize:s]; return t; }
 - (NSButton *)button:(NSString *)s at:(NSRect)r act:(SEL)a { NSButton *b = [[NSButton alloc] initWithFrame:r]; b.bordered = NO; b.target = self; b.action = a; [self name:b as:s]; return b; }
 - (void)name:(NSButton *)b as:(NSString *)s { b.attributedTitle = [[NSAttributedString alloc] initWithString:s attributes:@{NSForegroundColorAttributeName: RGB(150, 154, 162, 1), NSFontAttributeName: [NSFont systemFontOfSize:10]}]; }
@@ -208,16 +208,36 @@ static const double W = 360, GAP = 16, PAD = 8, DOT = 56;      // only the icon 
 - (void)afresh { if (!heard.length && req) [self cut]; }      // it has finished speaking: an answer in its own words must not be taken for its echo
 - (void)deaf { [self cut]; if (eng) { AudioQueueRef e = eng; eng = 0; AudioQueueDispose(e, true); } }
 static AVAudioPCMBuffer *pcm(const float *p, int n) { static AVAudioFormat *f; if (!f) f = [[lazy(@"AVAudioFormat") alloc] initWithCommonFormat:AVAudioPCMFormatFloat32 sampleRate:RATE channels:1 interleaved:NO]; AVAudioPCMBuffer *b = [[lazy(@"AVAudioPCMBuffer") alloc] initWithPCMFormat:f frameCapacity:n]; b.frameLength = n; memcpy(b.floatChannelData[0], p, n * sizeof *p); return b; }
+// Her own voice is taken out of the sound by macOS, the way a phone call does it. Only while a conversation is open: the light way below keeps running and
+// takes over again by itself, so no word is lost in the change. Earphones make no echo, and there this would turn them into a telephone, so it is left out.
+static UInt32 speaker(void) { AudioObjectPropertyAddress a = {kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, 0}; AudioDeviceID d = 0; UInt32 n = sizeof d, k = 0; if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, 0, 0, &n, &d)) return 0; a.mSelector = kAudioDevicePropertyTransportType; n = sizeof k; AudioObjectGetPropertyData(d, &a, 0, 0, &n, &k); return k; }
+static OSStatus cleaned(void *u, AudioUnitRenderActionFlags *f, const AudioTimeStamp *t, UInt32 bus, UInt32 n, AudioBufferList *x) {
+  Fly *me_ = (__bridge Fly *)u; static float b[4096]; if (n > 4096) return 0; AudioBufferList l = {1, {{1, n * sizeof(float), b}}}; if (!me_->can || AudioUnitRender(me_->can, f, t, 1, n, &l)) return 0;
+  for (UInt32 i = 0; i < n; i++) { me_->part[me_->pn_++] = b[i]; if (me_->pn_ == 1600) { me_->pn_ = 0; float *c = malloc(sizeof me_->part); if (!c) continue; memcpy(c, me_->part, sizeof me_->part); dispatch_async(me_->q2, ^{ me_->cleanAt = now(); [me_ sound:c count:1600]; free(c); }); } } return 0;
+}
+static OSStatus silent(void *u, AudioUnitRenderActionFlags *f, const AudioTimeStamp *t, UInt32 bus, UInt32 n, AudioBufferList *x) { for (UInt32 i = 0; i < x->mNumberBuffers; i++) memset(x->mBuffers[i].mData, 0, x->mBuffers[i].mDataByteSize); *f |= kAudioUnitRenderAction_OutputIsSilence; return 0; }
+- (void)cancel:(BOOL)on { UInt32 out = speaker(); BOOL phones = out == kAudioDeviceTransportTypeBluetooth || out == kAudioDeviceTransportTypeBluetoothLE; bare = !phones; if (on && (out != kAudioDeviceTransportTypeBuiltIn || confis("echo", "off"))) on = NO;
+  dispatch_async(cq, ^{
+    if (!on) { AudioUnit u = self->can; if (!u) return; AudioOutputUnitStop(u); self->can = 0; self->cleanAt = 0; self->pn_ = 0; AudioUnitUninitialize(u); AudioComponentInstanceDispose(u); return; }
+    if (self->can || state != BOX) return; AudioComponentDescription d = {kAudioUnitType_Output, kAudioUnitSubType_VoiceProcessingIO, kAudioUnitManufacturer_Apple, 0, 0}; AudioComponent c = AudioComponentFindNext(0, &d); AudioUnit u = 0; if (!c || AudioComponentInstanceNew(c, &u)) return;
+    AudioStreamBasicDescription f = {RATE, kAudioFormatLinearPCM, kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, 4, 1, 4, 1, 32, 0}; UInt32 yes = 1, no = 0; AURenderCallbackStruct in = {cleaned, (__bridge void *)self}, none = {silent, 0};
+    CFStringRef uid = ownmicrophone(); if (uid) { AudioDeviceID mic = 0; UInt32 k = sizeof mic; AudioObjectPropertyAddress a = {kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal, 0}; if (!AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, sizeof uid, &uid, &k, &mic) && mic) AudioUnitSetProperty(u, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 1, &mic, sizeof mic); CFRelease(uid); }
+    OSStatus e = AudioUnitSetProperty(u, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, 1, &yes, sizeof yes); if (!e) e = AudioUnitSetProperty(u, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 1, &f, sizeof f); if (!e) e = AudioUnitSetProperty(u, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof f);
+    if (!e) e = AudioUnitSetProperty(u, kAudioOutputUnitProperty_SetInputCallback, kAudioUnitScope_Global, 0, &in, sizeof in); if (!e) e = AudioUnitSetProperty(u, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &none, sizeof none); AudioUnitSetProperty(u, kAUVoiceIOProperty_VoiceProcessingEnableAGC, kAudioUnitScope_Global, 0, &no, sizeof no);
+    if (@available(macOS 14.0, *)) { AUVoiceIOOtherAudioDuckingConfiguration z = {0, kAUVoiceIOOtherAudioDuckingLevelMin}; AudioUnitSetProperty(u, kAUVoiceIOProperty_OtherAudioDuckingConfiguration, kAudioUnitScope_Global, 0, &z, sizeof z); }      // music keeps playing
+    self->pn_ = 0; if (!e) e = AudioUnitInitialize(u); if (!e) { self->can = u; e = AudioOutputUnitStart(u); } if (e) { logline("voice: no echo cancelling (%d)", (int)e); self->can = 0; AudioUnitUninitialize(u); AudioComponentInstanceDispose(u); }
+  }); }
 - (void)sound:(const float *)p count:(int)n {      // on the audio thread, ten times a second: is anybody there?
   alive = now(); if (n < 16) return; float e = 0; for (int i = 0; i < n; i += 2) e += p[i] * p[i]; e = sqrtf(e / (n / 2)); if (e > 0) soundful = alive;
   pthread_mutex_lock(&mu); if (talking && state != BOX) { rn = 0; loud = 0; pthread_mutex_unlock(&mu); return; }
   BOOL on = !gate || e > fmaxf(.0015f, hum * 1.8f); hum += (e < hum ? .2f : .004f) * (e - hum); double t = now(); if (on) { loudAt = t; loud++; } else loud = 0; peak = fmaxf(peak, e);
-  if (!talking) { echo = 0; over = 0; } else { over = echo > 0 && saidfirst && t - saidfirst > 700 && e > fmaxf(.01f, echo * 2.2f) ? over + 1 : 0; if (!over) echo = fmaxf(e, echo * .99f); if (over == 2) MAIN(hush();) }      // much louder than its own voice: somebody is talking
-  if (req) { [req appendAudioPCMBuffer:pcm(p, n)]; if (state == WAKE && t - loudAt > 1200 && !waking) { waking = YES; int g = gen; MAIN(waking = NO; if (g == gen && state == WAKE) [self rest];) } }
+  if (!talking) { echo = 0; over = 0; } else { over = echo > 0 && saidfirst && t - saidfirst > 700 && e > fmaxf(.01f, now() - cleanAt < 500 ? hum * 5 : echo * 2.2f) ? over + 1 : 0; if (!over) echo = fmaxf(e, echo * .99f); if (over == 2) MAIN(hush();) }      // much louder than its own voice: somebody is talking
+  static float hush0[RATE]; BOOL deafnow = talking && bare && now() - cleanAt > 500 && over < 2 && n <= RATE;      // speakers and no cancelling: her own words are kept from the recogniser, until somebody is clearly louder
+  if (req) { [req appendAudioPCMBuffer:pcm(deafnow ? hush0 : p, n)]; if (state == WAKE && t - loudAt > 1200 && !waking) { waking = YES; int g = gen; MAIN(waking = NO; if (g == gen && state == WAKE) [self rest];) } }
   else { for (int i = 0; i < n; i++) { ring[rp] = p[i]; rp = (rp + 1) % RATE; } rn = MIN(rn + n, RATE); if (loud >= 2 && !waking) { waking = YES; MAIN(waking = NO; [self begin];) } }
   pthread_mutex_unlock(&mu);
 }
-static void heardsome(void *u, AudioQueueRef q, AudioQueueBufferRef b, const AudioTimeStamp *t, UInt32 k, const AudioStreamPacketDescription *d) { @autoreleasepool { [(__bridge Fly *)u sound:b->mAudioData count:b->mAudioDataByteSize / sizeof(float)]; AudioQueueEnqueueBuffer(q, b, 0, 0); } }
+static void heardsome(void *u, AudioQueueRef q, AudioQueueBufferRef b, const AudioTimeStamp *t, UInt32 k, const AudioStreamPacketDescription *d) { @autoreleasepool { Fly *f = (__bridge Fly *)u; if (now() - f->cleanAt < 500) f->alive = f->soundful = now(); else [f sound:b->mAudioData count:b->mAudioDataByteSize / sizeof(float)]; AudioQueueEnqueueBuffer(q, b, 0, 0); } }
 - (void)rest { pthread_mutex_lock(&mu); SFSpeechAudioBufferRecognitionRequest *r = req; req = nil; pthread_mutex_unlock(&mu); [r endAudio]; }     // quiet again: let it finish the last words, then nothing runs
 - (void)begin {
   if (!eng || req || state == ASLEEP) return; [job cancel]; job = nil; int g = ++gen; mixed = overlap = talking;
@@ -261,12 +281,12 @@ static CFStringRef ownmicrophone(void) {
   Class R = lazy(@"SFSpeechRecognizer"); SFSpeechRecognizerAuthorizationStatus s = (SFSpeechRecognizerAuthorizationStatus)[(id)R authorizationStatus]; if (s == SFSpeechRecognizerAuthorizationStatusAuthorized) { then(); return; } if (s != SFSpeechRecognizerAuthorizationStatusNotDetermined) { no(); return; }
   [R requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus a) { MAIN(if (a == SFSpeechRecognizerAuthorizationStatusAuthorized) then(); else no();) }];
 }
-- (void)leave { if (state != BOX) return; goon(); heard = @""; typedAt = 0; field.stringValue = @""; [self release_keys]; if (confis("ear", "off")) { state = ASLEEP; [self deaf]; } else { state = WAKE; [self cut]; } if (!queued) dispatch_async(dispatch_get_global_queue(0, 0), ^{ brain_fresh(0); }); }
+- (void)leave { if (state != BOX) return; [self cancel:NO]; goon(); heard = @""; typedAt = 0; field.stringValue = @""; [self release_keys]; if (confis("ear", "off")) { state = ASLEEP; [self deaf]; } else { state = WAKE; [self cut]; } if (!queued) dispatch_async(dispatch_get_global_queue(0, 0), ^{ brain_fresh(0); }); }
 - (void)listen { if (state == BOX) return; state = BOX; if (confis("voice", "off")) open = YES; /* she answers in text, so it has to be seen */ [self front:YES]; MAIN(speak("")); field.stringValue = @""; heard = @""; typedAt = 0; dispatch_async(dispatch_get_global_queue(0, 0), ^{ brain_warm(); });
   if (confis("ear", "off") && confis("voice", "off")) return;      // and the microphone is left alone
-  [self allowed:^{ if (state == BOX && ![self hear]) { [self reveal]; [self card:@"I cannot reach the microphone. You can type instead." kind:BAD]; } } no:^{ [self reveal]; [self card:@"Voice needs Speech Recognition: System Settings, Privacy & Security. You can type instead." kind:BAD]; }]; }
+  [self allowed:^{ if (state == BOX && [self hear]) [self cancel:YES]; else if (state == BOX) { [self reveal]; [self card:@"I cannot reach the microphone. You can type instead." kind:BAD]; } } no:^{ [self reveal]; [self card:@"Voice needs Speech Recognition: System Settings, Privacy & Security. You can type instead." kind:BAD]; }]; }
 - (void)ear { if (confis("ear", "off")) return; Class R = lazy(@"SFSpeechRecognizer"); if ((SFSpeechRecognizerAuthorizationStatus)[(id)R authorizationStatus] != SFSpeechRecognizerAuthorizationStatusAuthorized) return; if (state == ASLEEP) state = WAKE; if (![self hear]) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (state != ASLEEP && !self->eng) [self ear]; }); }
-- (void)again { ownbad = NO; [self deaf]; if (state != ASLEEP) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self ear]; }); }      // the Mac woke up: open the microphone afresh
+- (void)again { ownbad = NO; [self cancel:NO]; [self deaf]; if (state != ASLEEP) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self ear]; }); }      // the Mac woke up: open the microphone afresh
 - (void)mind { bornAt = busyAt = now(); care = [NSTimer scheduledTimerWithTimeInterval:10 target:self selector:@selector(look_after) userInfo:nil repeats:YES]; care.tolerance = 5; }
 // "flyhigh shut down": gone completely, until the Dock button or the next login
 - (void)off { quiet(); epoch++; halt = 1; if (asking) answer = 2; [self card:@"Shutting down. The Dock button brings me back." kind:STEP]; speak("Goodbye."); dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1600 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ logline("shut down"); [self deaf]; deck_close(); exit(0); }); }

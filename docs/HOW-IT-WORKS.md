@@ -50,6 +50,7 @@ The pattern is only kept when those exact words were typed or filled in. The bla
 - Return asks after typing, except in search and address boxes. Cmd+Return and Cmd+Delete always ask, and so does Cmd+Shift+D, which sends in mail apps, unless sending is allowed.
 - Files: only inside the person's home folder and other disks, never hidden ones or Library, and links are followed first so they cannot lead out. Nothing is written over. The Trash asks, and so does opening a file that can run something.
 - Text marked as secret, or that looks like a password or code, is not read from the clipboard.
+- A reply on a website is public, so it always asks, also with `send = on`. Mail and chat pages do not count as public.
 - Only http, https and mailto addresses open; a mailto opens a filled in mail and sends nothing. App names cannot carry options or paths.
 - Steps from memory go through the same guard, and never type unless a text field has the cursor.
 
@@ -66,6 +67,7 @@ Names of apps come most used first (habits.txt: each use adds 1, and that halves
 
 ## Voice
 `flyhigh voice` is a helper that starts with voice mode and ends when the window goes. It loads a Piper model through sherpa-onnx and sends back sound one sentence at a time; a long first sentence stops at a comma, so it starts sooner. It holds about 160 MB while open and uses no processor while waiting.
+While a conversation is open the microphone goes through the echo cancelling of macOS (the one phone calls use), so she does not hear herself: measured, what is left of her voice is more than 50 times smaller. It starts beside the light way and hands back to it, so no word is lost. Bluetooth earphones make no echo and do without. On other speakers her words are kept from the recogniser until somebody is clearly louder. `echo = off` turns it off.
 When the person starts talking the deck pauses in place, and goes on when they have finished. "stop" drops the rest. If the helper fails, the Apple voice says the line.
 Short lines ("Yeah?", "Let me check") are made once by `flyhigh lines` and kept in ~/.flyhigh/voice/said, so they play at once. They are said when it is called without a task, when the brain has been thinking for half a second, and then again after pauses of 2, 3.5, 5 seconds and so on. An answer that took a while opens with "found it" or the like, but not when nothing was found. None of these are shown in the window.
 

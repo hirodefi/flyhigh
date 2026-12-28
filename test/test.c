@@ -55,6 +55,7 @@ static void hands(void) {      // the wider set of steps, and its guard
   assert(instant("turn it up", o, 300) && !strcmp(o, "volume up\ndone\n") && instant("set the volume to 30 percent", o, 300) && instant("set volume to 30%", o, 300) && !strcmp(o, "volume 30\ndone\n") && instant("next song", o, 300) && instant("lock my screen", o, 300) && !strcmp(o, "lock\ndone\n") && !instant("volume 300", o, 300));
   RUN("url mailto:sam@example.com?subject=Hi"); HAS("url mailto:sam@example.com"); RUN("url file:///etc/passwd"); NOT("url"); strcpy(got, "~/Desktop/a.png"); *mem = 0; go("take a screenshot"); HAS("act screenshot|"); assert(!asks); *got = 0; RUN("clip file ~/a.png\nkey cmd+v"); HAS("act clip file|~/a.png|key cmd+v|");
   RUN("key cmd+shift+d"); NOT("key"); assert(confirms == 1); RUN("key shift+command+D"); NOT("key"); assert(confirms == 1); send_free = 1; RUN("key cmd+shift+d"); HAS("key cmd+shift+d|"); assert(!confirms); send_free = 0; RUN("key cmd+d"); assert(!confirms);
+  reset(); put("button", "Reply", 0); send_free = 1; strcpy(W.app, "Brave Browser"); strcpy(W.title, "Home / X"); RUN("click Reply"); NOT("press"); assert(confirms == 1); strcpy(W.title, "Inbox - Gmail"); RUN("click Reply"); HAS("press Reply"); assert(!confirms); strcpy(W.app, "Mail"); *W.title = 0; RUN("click Reply"); assert(!confirms); send_free = 0;
   H.act = 0; reset(); *mem = 0;
 }
 int main(void) {
