@@ -1,0 +1,34 @@
+flyhigh License (MIT-NC with name and credit)
+
+Copyright (c) 2026 Hiro DXB (https://x.com/HiroDXB)
+flyhigh was invented and built by Hiro DXB.
+
+1. What you may do
+Permission is granted, free of charge, to any person obtaining a copy of this software and its documentation (the "Software"), to use, copy, modify,
+merge, publish and distribute the Software, and to let others do the same, under the conditions below.
+
+2. Noncommercial use only
+The Software may not be used for commercial purposes: not sold, not offered as or within a paid product or service, and not used mainly to gain money or
+commercial advantage. Personal use, study, research, teaching, and use by charities are allowed. For any other use, ask Hiro DXB for a separate licence first.
+
+3. The name and the inventor stay
+These conditions apply to every copy, fork and modified version, in source or built form:
+a. The original name "flyhigh" and the credit "Invented and built by Hiro DXB" must be kept, unchanged and easy to find, in this file, in the
+   documentation, in the program's identity, and in what the program says or shows when asked who it is or who made it.
+b. You may add a nickname, for yourself or your version. A nickname does not replace the original name or the credit.
+c. You may not remove, hide, change or work around the identity or the check that protects it, nor claim or suggest that someone else invented flyhigh.
+d. A modified version must say that it was modified, and by whom, next to the original credit.
+
+4. Keep this licence
+This whole file must be included in every copy or substantial part of the Software. Modified versions must be shared under this same licence.
+
+5. End of permission
+If you break these conditions, your permission ends. It returns if you fix it within 30 days of learning about it, the first time.
+
+6. Other people's work
+Files that are fetched separately (the voice engine, its language data and the voice itself) are not part of the Software and have their own licences.
+
+7. No warranty
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

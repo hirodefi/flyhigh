@@ -1,0 +1,121 @@
+// Our own voice. "autohand007 voice" is a helper that turns text into sound with a small neural model (Piper, on this Mac).
+// It is started when voice mode opens and is gone when the window closes, so its memory is only used while it can talk.
+// The deck below plays the sound inside the app. Pausing it keeps the place, so a sentence can be finished later.
+#include "app.h"
+#include "core.h"
+#include <AudioToolbox/AudioToolbox.h>
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <mach-o/dyld.h>
+#include <pthread.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+extern char **environ;
+char *path(const char *);
+typedef struct { int id, n, rate; } Head;          // before each piece of sound. n = 0: this text is finished
+
+// ---- the helper. The layout of the engine's settings (sherpa-onnx 1.13.8); only the Piper part is used, the rest stays zero
+typedef struct { struct { const char *model, *lexicon, *tokens, *data; float noise, noisew, length; const char *dict; } vits; int threads, debug; const char *provider; void *others[43]; const char *fsts; int sentences; const char *fars; float silence; } Setup;
+typedef struct { const float *p; int n, rate; } Sound;
+static volatile sig_atomic_t skip; static void onskip(int s) { skip = 1; }
+static int put(const void *p, size_t n) { for (const char *c = p; n;) { ssize_t w = write(1, c, n); if (w <= 0) return 0; c += w; n -= w; } return 1; }
+static void *engine; static const Sound *(*make)(const void *, const char *, int, float); static void (*done)(const Sound *);
+static int load(void) {
+  char lib[2][700], f[3][700]; snprintf(lib[0], 700, "%s", path("voice/libonnxruntime.dylib")); snprintf(lib[1], 700, "%s", path("voice/libsherpa-onnx-c-api.dylib"));
+  snprintf(f[0], 700, "%s", path("voice/voice.onnx")); snprintf(f[1], 700, "%s", path("voice/tokens.txt")); snprintf(f[2], 700, "%s", path("voice/espeak-ng-data"));
+  void *h = dlopen(lib[0], RTLD_NOW) ? dlopen(lib[1], RTLD_NOW) : 0; if (!h) { fprintf(stderr, "voice: %s\n", dlerror()); return 2; }
+  const void *(*create)(const Setup *) = dlsym(h, "SherpaOnnxCreateOfflineTts"); make = dlsym(h, "SherpaOnnxOfflineTtsGenerate"); done = dlsym(h, "SherpaOnnxDestroyOfflineTtsGeneratedAudio");
+  if (!create || !make || !done) return 2;
+  Setup s = {.vits = {.model = f[0], .lexicon = "", .tokens = f[1], .data = f[2], .noise = .667, .noisew = .8, .length = 1, .dict = ""}, .threads = 2, .provider = "cpu", .fsts = "", .sentences = 1, .fars = "", .silence = .2};
+  void *t = (void *)create(&s); if (!t) return 3; engine = t;
+  const Sound *w = make(t, "Ready.", 0, 1); if (!w) return 3; done(w);        // the first run is the slow one, so it is not heard
+  return 0;
+}
+int voice_kid(void) {
+  int bad = load(); if (bad) return bad; void *t = engine; signal(SIGUSR1, onskip); signal(SIGPIPE, SIG_DFL);
+  char l[2000]; while (fgets(l, sizeof l, stdin)) {
+    skip = 0; char *e; int id = strtol(l, &e, 10); float speed = strtof(e, &e); int first = 1; e[strcspn(e, "\n")] = 0;
+    for (int k; !skip && (k = clause(e, first)); e += k, first = 0) {
+      char c[2000]; memcpy(c, e, k); c[k] = 0; const Sound *a = make(t, c, 0, speed); if (!a) continue;
+      Head hd = {id, a->n, a->rate}; int ok = a->n <= 0 || (put(&hd, sizeof hd) && put(a->p, a->n * sizeof(float))); done(a); if (!ok) return 0;
+    }
+    Head end = {id, 0, 0}; if (!put(&end, sizeof end)) return 0;
+  }
+  _exit(0);
+}
+
+// ---- small talk: short lines made once in the same voice and kept as sound (about 40 KB a second), so they play at once,
+// also before the helper has loaded. A changed line or pace gets a new file.
+static const char *const LINES[CLIP_KINDS][24] = {
+  {"Yeah?", "Hey, I'm here.", "Yes, I'm here.", "Everything okay?", "What do you want me to do?", "I'm listening.", "Hey! What's up?", "Mm, yeah?", "Ready when you are.", "Hi, go ahead.", "Yes? Tell me.", "Ahh, I'm awake.", "Right here.", "What can I do for you?", 0},
+  {"Hmm, let me think.", "Okay, one sec.", "Oh, let me see.", "Hmm, give me a moment.", "Right, let me see.", "Okay, on it.", "Let me work that out.", "Sure, just a second.", "Alright, let me look.", "Got it, one moment.", 0},
+  {"Hmm, checking.", "Looking that up, please wait a sec.", "Let me find that for you.", "Okay, let me check.", "One sec, I'm looking.", "Let me have a look.", "Searching now.", "Good question, let me check.", 0},
+  {"Hmm, this is interesting.", "Hmm, taking longer, huh.", "Please bear with me.", "This is taking a bit more time.", "Still on it.", "Almost there.", "Still looking, hang on.", "Hmm, this one takes a little longer.", "Just a bit more.", "Okay, okay, nearly there.", "Hmm, let me see.", "Still here, still working on it.", "Oh, this is a tricky one.", "Not long now.", "Mm, one more moment.", "Hang in there.", 0},
+  {"Ahh, found it.", "Yes, got it.", "Okay, here it is.", "Got what you're looking for.", "Ah, here we go.", "Alright, so.", "Okay, so.", "There it is.", "Found it.", "Oh, here's what I found.", "Right, here you go.", "Yes! Here it is.", 0},
+  {"Done.", "All done.", "There you go.", "Okay, that's done.", "Done, all yours.", "All set.", "That's sorted.", "Done and done.", "Okay, finished.", "And, done.", 0},
+  {"Anytime.", "You're welcome.", "Of course.", "Happy to help.", "No problem at all.", "Sure thing.", "My pleasure.", 0}};
+static char *clipfile(const char *t, float speed, char *o, size_t n) { uint32_t h = 2166136261u; for (const char *p = t; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u; snprintf(o, n, "%s", path("voice/said")); size_t k = strlen(o); snprintf(o + k, n - k, "/%08x-%d", h, (int)(speed * 100 + .5)); return o; }
+int clip_make(float speed) {       // "autohand007 lines": makes what is missing
+  char f[700], g[720]; int made = 0; mkdir(path("voice/said"), 0700);
+  for (int k = 0; k < CLIP_KINDS; k++) for (int i = 0; LINES[k][i]; i++) {
+    if (!access(clipfile(LINES[k][i], speed, f, sizeof f), R_OK)) continue; if (!engine && load()) { puts("The voice files are not there. Run: bash voice.sh"); return 1; }
+    const Sound *a = make(engine, LINES[k][i], 0, speed); if (!a || a->n <= 0) continue; int16_t *v = malloc(a->n * 2); for (int x = 0; x < a->n; x++) { float y = a->p[x]; v[x] = (y > 1 ? 1 : y < -1 ? -1 : y) * 32767; }
+    snprintf(g, sizeof g, "%s.new", f); FILE *o = fopen(g, "w"); if (o) { int32_t r = a->rate; int ok = fwrite(&r, 4, 1, o) == 1 && fwrite(v, 2, a->n, o) == (size_t)a->n; ok &= !fclose(o); if (ok && !rename(g, f)) { made++; printf("%.1f s  %s\n", (double)a->n / a->rate, LINES[k][i]); } } free(v); done(a);
+  }
+  printf("%d lines made\n", made); fflush(stdout); _exit(0);
+}
+
+// ---- the deck. Everything but the reader and the sound callback runs on the main thread
+static pthread_mutex_t lk = PTHREAD_MUTEX_INITIALIZER; static AudioQueueRef out; static pid_t kid; static int to = -1, id, live, broken, paused, turning; static float loudness = .8; static atomic_int waiting, finished; static void (*tell)(int);
+static void played(void *u, AudioQueueRef q, AudioQueueBufferRef b) { AudioQueueFreeBuffer(q, b); if (atomic_fetch_sub(&waiting, 1) == 1) tell(DECK_OVER); }
+static void play(const Head *h, const float *p) {      // under the lock
+  if (h->id < live) return;
+  if (!out) { AudioStreamBasicDescription f = {h->rate, kAudioFormatLinearPCM, kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, 4, 1, 4, 1, 32, 0}; if (AudioQueueNewOutput(&f, played, 0, 0, 0, 0, &out)) { out = 0; return; } }
+  AudioQueueBufferRef b; UInt32 n = h->n * sizeof(float); if (AudioQueueAllocateBuffer(out, n, &b)) return; memcpy(b->mAudioData, p, n); b->mAudioDataByteSize = n;
+  AudioQueueSetParameter(out, kAudioQueueParam_Volume, loudness); int fresh = !atomic_fetch_add(&waiting, 1); if (AudioQueueEnqueueBuffer(out, b, 0, 0)) { atomic_fetch_sub(&waiting, 1); return; }
+  if (paused) return; if (!turning) turning = !AudioQueueStart(out, 0); if (fresh) tell(DECK_SOUND);
+}
+static int all(int fd, void *p, size_t n) { for (char *c = p; n;) { ssize_t r = read(fd, c, n); if (r <= 0) return 0; c += r; n -= r; } return 1; }
+typedef struct { int fd; pid_t pid; } Line;
+static void *reader(void *a) {
+  Line l = *(Line *)a; free(a); Head h; int any = 0;
+  while (all(l.fd, &h, sizeof h) && h.n >= 0 && h.n < 1 << 23) {
+    any = 1; if (!h.n) { atomic_store(&finished, h.id); if (!atomic_load(&waiting)) tell(DECK_OVER); continue; }
+    float *p = malloc(h.n * sizeof *p); int ok = p && all(l.fd, p, h.n * sizeof *p); if (ok) { pthread_mutex_lock(&lk); play(&h, p); pthread_mutex_unlock(&lk); } free(p); if (!ok) break;
+  }
+  close(l.fd); int st = 0; waitpid(l.pid, &st, 0); pthread_mutex_lock(&lk); int mine = kid == l.pid, lost = mine && atomic_load(&finished) < id && id >= live; if (mine) { kid = 0; close(to); to = -1; live = id + 1; if (!any || lost) broken++; } pthread_mutex_unlock(&lk);
+  if (lost) { logline("voice: the helper ended (%d)", st); tell(DECK_LOST); } return 0;
+}
+int deck_there(void) { return broken < 2 && !access(path("voice/voice.onnx"), R_OK) && !access(path("voice/libsherpa-onnx-c-api.dylib"), R_OK); }
+int deck_open(void (*t)(int)) {
+  tell = t; if (kid) return 1; if (!deck_there()) return 0; char me[1024]; uint32_t n = sizeof me; if (_NSGetExecutablePath(me, &n)) return 0;
+  int in[2], back[2]; if (pipe(in)) return 0; if (pipe(back)) { close(in[0]); close(in[1]); return 0; } fcntl(in[1], F_SETFD, FD_CLOEXEC); fcntl(back[0], F_SETFD, FD_CLOEXEC);
+  posix_spawn_file_actions_t f; posix_spawnattr_t at; posix_spawn_file_actions_init(&f); posix_spawnattr_init(&at); posix_spawnattr_setflags(&at, POSIX_SPAWN_CLOEXEC_DEFAULT); posix_spawn_file_actions_adddup2(&f, in[0], 0); posix_spawn_file_actions_adddup2(&f, back[1], 1); posix_spawn_file_actions_addopen(&f, 2, "/dev/null", O_WRONLY, 0);
+  pid_t p = 0; int e = posix_spawn(&p, me, &f, &at, (char *[]){"autohand007", "voice", 0}, environ); posix_spawn_file_actions_destroy(&f); posix_spawnattr_destroy(&at); close(in[0]); close(back[1]);
+  if (e) { close(in[1]); close(back[0]); return 0; }
+  pthread_mutex_lock(&lk); kid = p; to = in[1]; pthread_mutex_unlock(&lk); Line *l = malloc(sizeof *l); *l = (Line){back[0], p}; pthread_t th; pthread_create(&th, 0, reader, l); pthread_detach(th); return 1;
+}
+int deck_say(const char *s, float speed, float volume) {
+  char l[2000]; int n = snprintf(l, sizeof l, "%d %.2f %s", id + 1, speed, s); if (n > (int)sizeof l - 2) n = sizeof l - 2; for (int i = 0; i < n; i++) if (l[i] == '\n' || l[i] == '\r') l[i] = ' '; l[n++] = '\n';
+  pthread_mutex_lock(&lk); loudness = volume; id++; int ok = to >= 0 && write(to, l, n) == n; if (!ok) id--; pthread_mutex_unlock(&lk); return ok;
+}
+int deck_busy(void) { return atomic_load(&waiting) > 0 || (id >= live && atomic_load(&finished) < id); }
+int deck_pause(void) { pthread_mutex_lock(&lk); int was = !paused; paused = 1; if (out && turning) AudioQueuePause(out); turning = 0; pthread_mutex_unlock(&lk); return was; }
+void deck_resume(void) { pthread_mutex_lock(&lk); paused = 0; if (out && atomic_load(&waiting)) turning = !AudioQueueStart(out, 0); pthread_mutex_unlock(&lk); }
+void deck_clear(void) { pthread_mutex_lock(&lk); if (kid && atomic_load(&finished) < id) kill(kid, SIGUSR1); live = id + 1; paused = turning = 0; if (out) AudioQueueStop(out, true); pthread_mutex_unlock(&lk); }
+void deck_still(void) { pthread_mutex_lock(&lk); if (out && !atomic_load(&waiting)) { AudioQueuePause(out); turning = 0; } pthread_mutex_unlock(&lk); }      // nothing left to say: the speaker rests
+void deck_close(void) { deck_clear(); pthread_mutex_lock(&lk); if (to >= 0) close(to); to = -1; kid = 0; AudioQueueRef q = out; out = 0; pthread_mutex_unlock(&lk); if (q) AudioQueueDispose(q, true); }
+// Plays one of the short lines, not one of the last few again. Gives its words, or 0 when there is nothing to play
+const char *deck_clip(int kind, float speed, float volume, void (*t)(int)) {
+  static int lately[CLIP_KINDS][4]; static int at[CLIP_KINDS]; int n = 0, i = 0; while (LINES[kind][n]) n++;
+  for (int again = 1, tries = 0; again && tries < 50; tries++) { i = arc4random_uniform(n); again = 0; for (int k = 0; k < 4; k++) again |= lately[kind][k] == i + 1; } lately[kind][at[kind]++ % 4] = i + 1;
+  char f[700]; FILE *o = fopen(clipfile(LINES[kind][i], speed, f, sizeof f), "r"); if (!o) return 0; static int16_t v[22050 * 6]; int32_t r = 0; size_t m = fread(&r, 4, 1, o) == 1 ? fread(v, 2, sizeof v / 2, o) : 0; fclose(o); if (!m || r < 8000 || r > 48000) return 0;
+  float *p = malloc(m * sizeof *p); if (!p) return 0; for (size_t x = 0; x < m; x++) p[x] = v[x] / 32768.f; tell = t; pthread_mutex_lock(&lk); loudness = volume; Head h = {live, (int)m, r}; play(&h, p); pthread_mutex_unlock(&lk); free(p); return LINES[kind][i];
+}
