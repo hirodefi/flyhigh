@@ -1,4 +1,4 @@
-// autohand007 core: plan, match, guard, remember. It touches nothing by itself; every effect comes in through Hands.
+// flyhigh core: plan, match, guard, remember. It touches nothing by itself; every effect comes in through Hands.
 #pragma once
 #include <stddef.h>
 #define MAXI 400
@@ -34,6 +34,9 @@ typedef struct Hands {
   size_t (*windows)(void *, char *, size_t); // every open window, one "App: title" a line
   void (*remember)(void *, const char *);    // keep a fact about the person
   int (*window)(void *, const char *);       // bring the one that fits to the front
+  // Everything else a hand can do: verb, its words, and the controls it is about. out gets what was read, or why not. 1 = ok
+  int (*act)(void *, const char *verb, const char *arg, Item *, Item *, char *out, size_t);
+  void *(*hold)(void *, void *ref); void (*letgo)(void *, void *ref);     // keep one control while looking for another
 } Hands;
 enum { DONE = 0, STOPPED = 1, FAILED = 2 };
 int run(const Hands *, const char *task);
@@ -55,7 +58,7 @@ void learn(char *all, size_t, const char *task, const char *marked, const char *
 extern const char RULES[];
 int windowscore(const char *app, const char *title, const char *want);
 extern int (*known_window)(const char *);   // how well an open window fits, 0 to 100
-extern int (*known_app)(const char *); extern const char *app_names, *recent, *self_now, *memory;
+extern int (*known_app)(const char *); extern const char *app_names, *recent, *self_now, *memory, *standing;
 int soundslike(const char *said, const char *name);
 int barge(const char *saying, const char *heard);
 int hearfix(char *text, size_t, const char *const *names);

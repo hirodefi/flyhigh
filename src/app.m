@@ -1,4 +1,4 @@
-// autohand007 for macOS: the flyhigh window, the ear, the voice, and which apps are there.
+// flyhigh for macOS: the flyhigh window, the ear, the voice, and which apps are there.
 // Asleep by design: the window is built the first time it is needed, its timer runs only while it is on screen,
 // and the speech recogniser runs only while there is sound.
 #import <Cocoa/Cocoa.h>
@@ -107,6 +107,9 @@ double say_wait(const char *s) { @autoreleasepool { speak(s); double end = now()
 // ---- the window
 @interface Panel : NSPanel @end
 @implementation Panel - (BOOL)canBecomeKeyWindow { return YES; } @end
+@interface Dot : NSButton @end
+@implementation Dot - (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; } @end
+static CGImageRef logo(int size);
 @interface Card : NSView @property NSTextField *t; @property int kind; @end
 @implementation Card - (BOOL)isFlipped { return YES; } @end
 enum { STEP, GOOD, BAD, TALK, YOU };
@@ -115,18 +118,18 @@ enum { ASLEEP, WAKE, BOX };
 static Fly *me; static int state; static volatile int answer; static volatile BOOL asking;
 enum { RATE = 16000 };                      // the last second is kept, so the first word is not lost
 @implementation Fly {
-  Panel *win; NSTextField *field, *stats; NSButton *eye, *brainb; NSMutableArray<Card *> *cards; NSTimer *tick; double hideAt, statAt; uint32_t cpu[2]; BOOL statOn;
+  Panel *win, *dot; BOOL open; NSTextField *field, *stats; NSButton *eye, *brainb; NSMutableArray<Card *> *cards; NSTimer *tick; double hideAt, statAt; uint32_t cpu[2]; BOOL statOn;
   AudioQueueRef eng; SFSpeechRecognizer *rec; SFSpeechAudioBufferRecognitionRequest *req; SFSpeechRecognitionTask *job; float ring[RATE]; int rn, rp; pthread_mutex_t mu;
   double questionAt, earlyAt; BOOL filled; int job_no, mused; NSString *asked; double patience, loudAt, heardAt, typedAt; float hum, peak, echo; int over; BOOL trace, mixed; int loud, gen; BOOL waking; NSString *heard; volatile int queued; volatile int epoch; dispatch_queue_t q; BOOL gate, used; double busyAt, bornAt, openedAt; volatile double alive, soundful; double again_in; BOOL ownmic, ownbad; NSTimer *care;
 }
-static const double W = 360, GAP = 16, PAD = 8;
+static const double W = 360, GAP = 16, PAD = 8, DOT = 56;      // only the icon shows, at the bottom left. A click on it opens and closes the rest
 - (instancetype)init { self = [super init]; cards = [NSMutableArray new]; pthread_mutex_init(&mu, 0); q = dispatch_queue_create("work", DISPATCH_QUEUE_SERIAL); statOn = !confis("stats", "off"); gate = !confis("gate", "off"); trace = confis("trace", "on"); hum = .002; questionAt = -1e9; heard = @""; return self; }
 - (NSTextField *)label:(NSRect)r size:(double)s { NSTextField *t = [[NSTextField alloc] initWithFrame:r]; t.bezeled = t.editable = t.selectable = t.drawsBackground = NO; t.font = [NSFont systemFontOfSize:s]; return t; }
 - (NSButton *)button:(NSString *)s at:(NSRect)r act:(SEL)a { NSButton *b = [[NSButton alloc] initWithFrame:r]; b.bordered = NO; b.target = self; b.action = a; [self name:b as:s]; return b; }
 - (void)name:(NSButton *)b as:(NSString *)s { b.attributedTitle = [[NSAttributedString alloc] initWithString:s attributes:@{NSForegroundColorAttributeName: RGB(150, 154, 162, 1), NSFontAttributeName: [NSFont systemFontOfSize:10]}]; }
 - (void)build {
   if (win) return; NSRect s = NSScreen.screens.firstObject.frame; double H = round(s.size.height * .4);
-  win = [[Panel alloc] initWithContentRect:NSMakeRect(s.origin.x + GAP, s.origin.y + GAP, W, H) styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:YES];
+  win = [[Panel alloc] initWithContentRect:NSMakeRect(s.origin.x + GAP, s.origin.y + GAP + DOT + 4, W, H) styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:YES];
   win.level = NSStatusWindowLevel; win.releasedWhenClosed = win.hidesOnDeactivate = NO; win.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary; win.opaque = NO; win.backgroundColor = NSColor.clearColor; win.hasShadow = YES; win.appearance = [NSAppearance appearanceNamed:NSAppearanceNameVibrantDark];
   NSVisualEffectView *g = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, W, H)]; g.material = NSVisualEffectMaterialHUDWindow; g.blendingMode = NSVisualEffectBlendingModeBehindWindow; g.state = NSVisualEffectStateActive; g.wantsLayer = YES; g.layer.cornerRadius = 5; g.layer.masksToBounds = YES; win.contentView = g;
   NSView *shade = [[NSView alloc] initWithFrame:g.bounds]; shade.wantsLayer = YES; shade.layer.backgroundColor = RGB(16, 17, 20, .55).CGColor; [g addSubview:shade];
@@ -135,13 +138,17 @@ static const double W = 360, GAP = 16, PAD = 8;
   eye = [self button:statOn ? @"hide" : @"stats" at:NSMakeRect(W - 70, H - 25, 36, 20) act:@selector(eye)]; [g addSubview:eye]; [g addSubview:[self button:@"✕" at:NSMakeRect(W - 30, H - 25, 24, 20) act:@selector(shut)]];
   NSView *box = [[NSView alloc] initWithFrame:NSMakeRect(PAD, PAD, W - 2 * PAD, 32)]; box.wantsLayer = YES; box.layer.cornerRadius = 5; box.layer.backgroundColor = RGB(8, 9, 11, .6).CGColor; [g addSubview:box];
   field = [self label:NSMakeRect(8, 6, W - 2 * PAD - 16, 19) size:13]; field.editable = field.selectable = YES; field.focusRingType = NSFocusRingTypeNone; field.textColor = RGB(226, 228, 233, 1); field.placeholderString = @"Say or type what to do"; field.target = self; field.action = @selector(enter); field.cell.sendsActionOnEndEditing = NO; field.cell.scrollable = YES; field.delegate = self; [box addSubview:field];
+  dot = [[Panel alloc] initWithContentRect:NSMakeRect(s.origin.x + GAP - 6, s.origin.y + GAP - 6, DOT, DOT) styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:YES]; dot.level = win.level; dot.collectionBehavior = win.collectionBehavior; dot.releasedWhenClosed = dot.hidesOnDeactivate = NO; dot.opaque = NO; dot.backgroundColor = NSColor.clearColor;
+  Dot *b = [[Dot alloc] initWithFrame:NSMakeRect(0, 0, DOT, DOT)]; b.bordered = NO; b.target = self; b.action = @selector(flip); b.toolTip = @"flyhigh. Click to show or hide what is going on."; b.accessibilityLabel = @"flyhigh"; CGImageRef im = logo(DOT * 2); if (im) { b.image = [[NSImage alloc] initWithCGImage:im size:NSMakeSize(DOT, DOT)]; CGImageRelease(im); } dot.contentView = b;
 }
-- (void)front:(BOOL)keys { [self build]; if (!win.visible) { [self name:brainb as:@"brain"]; statAt = 0; win.alphaValue = 0; [win orderFrontRegardless]; [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) { c.duration = .16; win.animator.alphaValue = 1; }]; } if (keys) { [win makeKeyWindow]; [win makeFirstResponder:field]; } hideAt = 0;
+- (void)flip { open = !open; hideAt = 0; if (open) [self front:YES]; else { [self release_keys]; [win orderOut:nil]; } }
+- (void)reveal { open = YES; [self front:NO]; }      // something the person has to read
+- (void)front:(BOOL)keys { [self build]; if (!dot.visible) { dot.alphaValue = 1; [dot orderFrontRegardless]; } if (open && !win.visible) { [self name:brainb as:@"brain"]; statAt = 0; win.alphaValue = 0; [win orderFrontRegardless]; [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) { c.duration = .16; win.animator.alphaValue = 1; }]; } if (keys && open) { [win makeKeyWindow]; [win makeFirstResponder:field]; } hideAt = 0;
   if (!tick) { tick = [NSTimer scheduledTimerWithTimeInterval:.15 target:self selector:@selector(beat) userInfo:nil repeats:YES]; tick.tolerance = .05; } }
-- (void)hide { [tick invalidate]; tick = nil; [win orderOut:nil]; used = YES; busyAt = now(); if (!talking && state != BOX) deck_close(); for (Card *c in cards) [c removeFromSuperview]; [cards removeAllObjects]; }
+- (void)hide { [tick invalidate]; tick = nil; [win orderOut:nil]; [dot orderOut:nil]; open = NO; used = YES; busyAt = now(); if (!talking && state != BOX) deck_close(); for (Card *c in cards) [c removeFromSuperview]; [cards removeAllObjects]; }
 - (void)release_keys { if (win.isKeyWindow) { [win orderOut:nil]; [win orderFrontRegardless]; } }     // hand the keyboard back, so typing lands in the app and not in our own box
 - (void)eye { statOn = !statOn; [self name:eye as:statOn ? @"hide" : @"stats"]; stats.hidden = !statOn; statAt = 0; }
-- (void)brain { char b[40]; if (!brain_next(b, sizeof b)) { [self card:@"To switch here, list your brains in ~/.autohand007/config, for example: brains = local, api" kind:STEP]; return; } NSString *n = @(b); dispatch_async(dispatch_get_global_queue(0, 0), ^{ int ok = brain_set(n.UTF8String); MAIN([self card:[(ok ? @"Brain: " : @"Not set up yet: ") stringByAppendingString:n] kind:ok ? GOOD : BAD]; if (state == BOX) dispatch_async(dispatch_get_global_queue(0, 0), ^{ brain_warm(); });) }); }
+- (void)brain { char b[40]; if (!brain_next(b, sizeof b)) { [self card:@"To switch here, list your brains in ~/.flyhigh/config, for example: brains = local, api" kind:STEP]; return; } NSString *n = @(b); dispatch_async(dispatch_get_global_queue(0, 0), ^{ int ok = brain_set(n.UTF8String); MAIN([self card:[(ok ? @"Brain: " : @"Not set up yet: ") stringByAppendingString:n] kind:ok ? GOOD : BAD]; if (state == BOX) dispatch_async(dispatch_get_global_queue(0, 0), ^{ brain_warm(); });) }); }
 - (void)shut { if (queued) { epoch++; halt = 1; } [self leave]; [self hide]; }
 - (void)layout:(BOOL)move { double y = PAD + 32 + PAD, top = win.contentView.bounds.size.height - 32; for (NSInteger i = cards.count - 1; i >= 0; i--) { Card *c = cards[i]; NSRect r = c.frame; r.origin.y = y; if (y + r.size.height > top) { while (i >= 0) { [cards[0] removeFromSuperview]; [cards removeObjectAtIndex:0]; i--; } break; } if (move) c.animator.frame = r; else c.frame = r; y += r.size.height + 6; } }
 - (void)paint:(Card *)c { static const int k[][6] = {{40, 42, 47, 176, 180, 188}, {52, 56, 62, 214, 217, 222}, {74, 26, 26, 240, 190, 186}, {78, 45, 18, 246, 206, 168}, {24, 25, 29, 214, 150, 96}}; const int *v = k[c.kind]; c.layer.backgroundColor = RGB(v[0], v[1], v[2], .8).CGColor; c.t.textColor = RGB(v[3], v[4], v[5], 1); }
@@ -160,7 +167,7 @@ static const double W = 360, GAP = 16, PAD = 8;
   stats.stringValue = [NSString stringWithFormat:@"CPU %.0f%%  RAM %.0f/%.0fG  DISK %.0fG  APPS %d", p, mem, NSProcessInfo.processInfo.physicalMemory / 1073741824., disk, apps];
 }
 - (void)beat {                              // only while the window is on screen
-  double t = now(); if (statOn && t > statAt) { statAt = t + 2000; [self readstats]; }
+  double t = now(); dot.alphaValue = queued ? .7 + .3 * sin(t / 180) : state == BOX ? 1 : .8; if (open && statOn && t > statAt) { statAt = t + 2000; [self readstats]; }
   if (CGEventSourceKeyState(1, 53)) { if (queued) { halt = 1; epoch++; } quiet(); if (state == BOX) { [self leave]; [self card:@"Voice mode closed" kind:STEP]; } hideAt = t + 1500; }
   if (pausedAt && !heard.length && !typedAt && t - pausedAt > 1500) goon();      // it was only a noise
   if (state == BOX) {
@@ -168,7 +175,7 @@ static const double W = 360, GAP = 16, PAD = 8;
     if (heard.length && !talking && t - heardAt > patience) [self finish]; else if (!heard.length && typedAt && t - typedAt > 5000) [self finish];
     return;
   }
-  if (queued || talking || asking) hideAt = 0; else if (!hideAt) hideAt = t + 3000; else if (t > hideAt && !NSPointInRect(NSEvent.mouseLocation, win.frame)) [self hide];
+  if (queued || talking || asking) hideAt = 0; else if (!hideAt) hideAt = t + 3000; else if (t > hideAt && !NSPointInRect(NSEvent.mouseLocation, dot.frame) && !(open && NSPointInRect(NSEvent.mouseLocation, win.frame))) [self hide];
 }
 - (void)controlTextDidChange:(NSNotification *)n { typedAt = now(); heard = @""; if (state != BOX) hideAt = now() + 60000; }
 - (void)enter { [self finish]; }
@@ -190,7 +197,7 @@ static const double W = 360, GAP = 16, PAD = 8;
   int w = wake(t); if (w && !t[w]) return; if (t[w]) [self launch:@(t + w)];
 }
 - (void)launch:(NSString *)t {
-  if (!t) return; [self card:t kind:YOU]; if (!trusted()) { [self card:@"I need the Accessibility permission: System Settings, Privacy & Security, Accessibility, autohand007" kind:BAD]; return; }
+  if (!t) return; [self card:t kind:YOU]; if (!trusted()) { [self reveal]; [self card:@"I need the Accessibility permission: System Settings, Privacy & Security, Accessibility, flyhigh" kind:BAD]; return; }
   [self release_keys]; queued++; int e = epoch;
   dispatch_async(q, ^{ if (e == epoch) { dispatch_sync(dispatch_get_main_queue(), ^{ self->filled = NO; self->job_no++; self->asked = t; }); work(t.UTF8String); char *s = strdup(spoken); MAIN(if (e == self->epoch) [self tell:@(s) ?: @"Done"]; free(s);) } MAIN(queued--;) });
 }
@@ -236,7 +243,7 @@ static CFStringRef ownmicrophone(void) {
 - (void)look_after { double t = now();
   if (eng && !talking && (t - alive > 5000 || t - soundful > (again_in ?: 10000))) { logline("voice: the microphone gave nothing, opening it again"); again_in = MIN((again_in ?: 10000) * 2, 300000); if (ownmic) ownbad = YES; else ownbad = NO; [self deaf]; if (![self hear]) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (state != ASLEEP) [self hear]; }); }
   else if (eng && again_in && t - openedAt > 60000 && t - soundful < 1000) again_in = 0;
-  if (state == BOX || win.visible || queued || talking || asking) { busyAt = t; return; } if (req || t - busyAt < 60000) return;
+  if (state == BOX || dot.visible || queued || talking || asking) { busyAt = t; return; } if (req || t - busyAt < 60000) return;
   task_vm_info_data_t v; mach_msg_type_number_t n = TASK_VM_INFO_COUNT; if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&v, &n)) return; double mb = v.phys_footprint / 1048576.;
   if (!(used && mb > 8) && !(mb > 20 && t - bornAt > 600000)) return;
   char p[1024]; uint32_t k = sizeof p; if (_NSGetExecutablePath(p, &k)) return; logline("rest: %.1f MB, starting anew", mb); [self deaf]; deck_close(); for (int f = 3; f < 256; f++) fcntl(f, F_SETFD, FD_CLOEXEC); execv(p, (char *[]){p, "app", 0}); [self ear];
@@ -254,8 +261,9 @@ static CFStringRef ownmicrophone(void) {
   [R requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus a) { MAIN(if (a == SFSpeechRecognizerAuthorizationStatusAuthorized) then(); else no();) }];
 }
 - (void)leave { if (state != BOX) return; goon(); heard = @""; typedAt = 0; field.stringValue = @""; [self release_keys]; if (confis("ear", "off")) { state = ASLEEP; [self deaf]; } else { state = WAKE; [self cut]; } if (!queued) dispatch_async(dispatch_get_global_queue(0, 0), ^{ brain_fresh(0); }); }
-- (void)listen { if (state == BOX) return; state = BOX; [self front:YES]; MAIN(speak("")); field.stringValue = @""; heard = @""; typedAt = 0; dispatch_async(dispatch_get_global_queue(0, 0), ^{ brain_warm(); });
-  [self allowed:^{ if (state == BOX && ![self hear]) [self card:@"I cannot reach the microphone. You can type instead." kind:BAD]; } no:^{ [self card:@"Voice needs Speech Recognition: System Settings, Privacy & Security. You can type instead." kind:BAD]; }]; }
+- (void)listen { if (state == BOX) return; state = BOX; if (confis("ear", "off") && confis("voice", "off")) open = YES; /* only typing: the box is what it is for */ [self front:YES]; MAIN(speak("")); field.stringValue = @""; heard = @""; typedAt = 0; dispatch_async(dispatch_get_global_queue(0, 0), ^{ brain_warm(); });
+  if (confis("ear", "off") && confis("voice", "off")) return;      // and the microphone is left alone
+  [self allowed:^{ if (state == BOX && ![self hear]) { [self reveal]; [self card:@"I cannot reach the microphone. You can type instead." kind:BAD]; } } no:^{ [self reveal]; [self card:@"Voice needs Speech Recognition: System Settings, Privacy & Security. You can type instead." kind:BAD]; }]; }
 - (void)ear { if (confis("ear", "off")) return; Class R = lazy(@"SFSpeechRecognizer"); if ((SFSpeechRecognizerAuthorizationStatus)[(id)R authorizationStatus] != SFSpeechRecognizerAuthorizationStatusAuthorized) return; if (state == ASLEEP) state = WAKE; if (![self hear]) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (state != ASLEEP && !self->eng) [self ear]; }); }
 - (void)again { ownbad = NO; [self deaf]; if (state != ASLEEP) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self ear]; }); }      // the Mac woke up: open the microphone afresh
 - (void)mind { bornAt = busyAt = now(); care = [NSTimer scheduledTimerWithTimeInterval:10 target:self selector:@selector(look_after) userInfo:nil repeats:YES]; care.tolerance = 5; }
@@ -296,3 +304,63 @@ int app(void) { @autoreleasepool {
   EventTypeSpec t = {kEventClassKeyboard, kEventHotKeyPressed}; InstallEventHandler(GetApplicationEventTarget(), hotkey, 1, &t, 0, 0); EventHotKeyRef k; if (RegisterEventHotKey(kVK_Space, controlKey | optionKey, (EventHotKeyID){'AH07', 1}, GetApplicationEventTarget(), 0, &k)) logline("the hot key is taken by another app");
   [NSWorkspace.sharedWorkspace.notificationCenter addObserver:me selector:@selector(again) name:NSWorkspaceDidWakeNotification object:nil];
   door_open(); MAIN([me ear]; [me mind]; if (by_person) { [me listen]; [me greet]; }) [a run]; } return 0; }
+
+// The icon is drawn, not shipped: a dark rounded square with two arrows, in every size macOS asks for.
+static CGImageRef logo(int size) {
+  CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB); CGContextRef c = CGBitmapContextCreate(0, size, size, 8, 0, rgb, (CGBitmapInfo)kCGImageAlphaPremultipliedLast); CGColorSpaceRelease(rgb); if (!c) return 0;
+    CGContextTranslateCTM(c, 0, size); CGContextScaleCTM(c, size / 1024.0, -size / 1024.0);
+    CGPathRef box = CGPathCreateWithRoundedRect(CGRectMake(100, 100, 824, 824), 185, 185, 0);
+    CGContextSaveGState(c); CGContextAddPath(c, box); CGContextClip(c); CGPathRelease(box);
+double row = 1024.0 / size;      // row by row: macOS adds noise to its own gradients, and noise is 20 times the file
+    for (int y = 0; y < size; y++) { double t = (y * row - 100) / 824; t = t < 0 ? 0 : t > 1 ? 1 : t; CGContextSetRGBFillColor(c, round(54 - 37 * t) / 255, round(56 - 37 * t) / 255, round(64 - 42 * t) / 255, 1); CGContextFillRect(c, CGRectMake(0, y * row, 1024, row)); }
+    CGContextRestoreGState(c);
+    for (int k = 0; k < 2; k++) {
+      CGFloat y = 324 + 180 * k; CGPoint arrow[] = {{512, y}, {743, y + 249}, {512, y + 130}, {281, y + 249}};
+      if (k) CGContextSetRGBFillColor(c, 140 / 255.0, 36 / 255.0, 31 / 255.0, 1); else CGContextSetRGBFillColor(c, 242 / 255.0, 115 / 255.0, 41 / 255.0, 1);
+      CGContextAddLines(c, arrow, 4); CGContextFillPath(c);
+    }
+  CGImageRef image = CGBitmapContextCreateImage(c); CGContextRelease(c); return image;
+}
+int icon_write(const char *path) { @autoreleasepool {
+  static const struct { char type[5]; int size; } kinds[] = {{"ic11", 32}, {"ic12", 64}, {"ic07", 128}, {"ic08", 256}, {"ic09", 512}};
+  NSMutableData *all = [NSMutableData dataWithBytes:"icns\0\0\0\0" length:8]; uint32_t n;
+  for (int i = 0; i < 5; i++) {
+    CGImageRef image = logo(kinds[i].size); if (!image) continue;
+    NSData *png = [[[NSBitmapImageRep alloc] initWithCGImage:image] representationUsingType:NSBitmapImageFileTypePNG properties:@{}]; CGImageRelease(image);
+    n = htonl((uint32_t)png.length + 8); [all appendBytes:kinds[i].type length:4]; [all appendBytes:&n length:4]; [all appendData:png];
+  }
+  n = htonl((uint32_t)all.length); [all replaceBytesInRange:NSMakeRange(4, 4) withBytes:&n];
+  return [all writeToFile:@(path) atomically:YES] ? 0 : 1;
+} }
+
+// ---- what the hands in mac.c need from Cocoa
+int screen_room(double x, double y, int next, double *b) { @autoreleasepool {      // measured from the top left, the way windows are
+  NSArray<NSScreen *> *all = NSScreen.screens; if (!all.count) return 0; double top = NSMaxY(all[0].frame); NSUInteger at = 0; for (NSUInteger i = 0; i < all.count; i++) if (NSPointInRect(NSMakePoint(x, top - y), all[i].frame)) at = i;
+  if (next) { if (all.count < 2) return 0; at = (at + 1) % all.count; } NSRect f = all[at].visibleFrame; b[0] = NSMinX(f); b[1] = top - NSMaxY(f); b[2] = NSWidth(f); b[3] = NSHeight(f); return 1;
+} }
+int media_key(int key) { @autoreleasepool { for (int up = 0; up < 2; up++) { NSEvent *e = [NSEvent otherEventWithType:NSEventTypeSystemDefined location:NSZeroPoint modifierFlags:(up ? 0xb00 : 0xa00) timestamp:0 windowNumber:0 context:nil subtype:8 data1:(key << 16) | ((up ? 0xb : 0xa) << 8) data2:-1]; if (!e.CGEvent) return 0; CGEventPost(kCGHIDEventTap, e.CGEvent); usleep(20000); } return 1; } }
+int sound(const char *what) {
+  if (!strcasecmp(what, "up")) return media_key(0); if (!strcasecmp(what, "down")) return media_key(1);
+  AudioDeviceID d = 0; UInt32 n = sizeof d, on = !strcasecmp(what, "mute"); AudioObjectPropertyAddress a = {kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, 0}; if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, 0, 0, &n, &d) || !d) return 0;
+  if (on || !strcasecmp(what, "unmute")) { a = (AudioObjectPropertyAddress){kAudioDevicePropertyMute, kAudioDevicePropertyScopeOutput, 0}; return !AudioObjectSetPropertyData(d, &a, 0, 0, sizeof on, &on); }
+  char *e; Float32 v = strtof(what, &e) / 100; if (e == what || v < 0 || v > 1) return 0; a = (AudioObjectPropertyAddress){kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyScopeOutput, 0}; return !AudioObjectSetPropertyData(d, &a, 0, 0, sizeof v, &v);
+}
+long clip_text(char *o, size_t n) { @autoreleasepool { *o = 0; NSPasteboard *p = NSPasteboard.generalPasteboard; if ([p.types containsObject:@"org.nspasteboard.ConcealedType"]) return -1; const char *s = [p stringForType:NSPasteboardTypeString].UTF8String; snprintf(o, n, "%s", s ? s : ""); return (long)strlen(o); } }
+int clip_file(const char *path) { @autoreleasepool { NSPasteboard *p = NSPasteboard.generalPasteboard; [p clearContents]; return [p writeObjects:@[[NSURL fileURLWithPath:@(path)]]]; } }
+int file_trash(const char *path) { @autoreleasepool { return [NSFileManager.defaultManager trashItemAtURL:[NSURL fileURLWithPath:@(path)] resultingItemURL:nil error:nil]; } }
+
+@interface FHPoint : NSView @property NSRect ring; @property NSString *note; @end
+@implementation FHPoint
+- (void)drawRect:(NSRect)d {
+  NSColor *c = [NSColor colorWithSRGBRed:.95 green:.45 blue:.16 alpha:1]; NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:self.ring xRadius:9 yRadius:9]; p.lineWidth = 4; [c setStroke]; [p stroke]; if (!self.note.length) return;
+  NSDictionary *f = @{NSFontAttributeName: [NSFont systemFontOfSize:15 weight:NSFontWeightSemibold], NSForegroundColorAttributeName: NSColor.whiteColor}; NSRect t = [self.note boundingRectWithSize:NSMakeSize(300, 400) options:NSStringDrawingUsesLineFragmentOrigin attributes:f];
+  CGFloat w = ceil(NSWidth(t)) + 24, h = ceil(NSHeight(t)) + 16, x = MIN(MAX(NSMinX(self.ring), 8), NSWidth(self.bounds) - w - 8), y = NSMinY(self.ring) - h - 10; if (y < 8) y = NSMaxY(self.ring) + 10; NSRect b = NSMakeRect(x, y, w, h);
+  [[NSColor colorWithSRGBRed:.1 green:.11 blue:.13 alpha:.95] setFill]; [[NSBezierPath bezierPathWithRoundedRect:b xRadius:10 yRadius:10] fill]; [self.note drawWithRect:NSInsetRect(b, 12, 8) options:NSStringDrawingUsesLineFragmentOrigin attributes:f];
+}
+@end
+void point_at(double x, double y, double w, double h, const char *note) { @autoreleasepool { NSString *s = @(note) ?: @""; dispatch_async(dispatch_get_main_queue(), ^{
+  double top = NSMaxY(NSScreen.screens[0].frame); NSRect r = NSMakeRect(x, top - y - h, w, h); NSScreen *on = NSScreen.screens[0]; for (NSScreen *q in NSScreen.screens) if (NSPointInRect(NSMakePoint(NSMidX(r), NSMidY(r)), q.frame)) on = q;
+  static NSWindow *win; static int turn; int mine = ++turn; [win orderOut:nil]; win = [[NSWindow alloc] initWithContentRect:on.frame styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO]; win.releasedWhenClosed = NO; win.opaque = NO; win.backgroundColor = NSColor.clearColor; win.ignoresMouseEvents = YES; win.level = NSStatusWindowLevel; win.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+  FHPoint *v = [FHPoint new]; v.ring = NSInsetRect(NSOffsetRect(r, -NSMinX(on.frame), -NSMinY(on.frame)), -6, -6); v.note = s; win.contentView = v; [win orderFrontRegardless];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 9 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (mine == turn) { [win orderOut:nil]; win = nil; } });
+}); } }

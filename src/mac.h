@@ -10,10 +10,10 @@ CFStringRef CFStringCreateWithCString(CFTypeRef, const char *, uint32_t); unsign
 CFTypeID CFStringGetTypeID(void), CFArrayGetTypeID(void), CFBooleanGetTypeID(void), CFNumberGetTypeID(void); unsigned char CFBooleanGetValue(CFBooleanRef);
 CFIndex CFArrayGetCount(CFArrayRef); const void *CFArrayGetValueAtIndex(CFArrayRef, CFIndex); CFArrayRef CFArrayCreate(CFTypeRef, const void **, CFIndex, const void *);
 const void *CFDictionaryGetValue(CFDictionaryRef, const void *); CFDictionaryRef CFDictionaryCreate(CFTypeRef, const void **, const void **, CFIndex, const void *, const void *);
-unsigned char CFNumberGetValue(CFTypeRef, CFIndex, void *);
+unsigned char CFNumberGetValue(CFTypeRef, CFIndex, void *); CFTypeRef CFNumberCreate(CFTypeRef, CFIndex, const void *);
 int32_t CFUserNotificationDisplayAlert(double, unsigned long, CFTypeRef, CFTypeRef, CFTypeRef, CFStringRef, CFStringRef, CFStringRef, CFStringRef, CFStringRef, unsigned long *);
 // Accessibility
-AXUIElementRef AXUIElementCreateSystemWide(void), AXUIElementCreateApplication(int); AXError AXUIElementCopyAttributeValue(AXUIElementRef, CFStringRef, CFTypeRef *);
+AXUIElementRef AXUIElementCreateSystemWide(void), AXUIElementCreateApplication(int); int32_t AXUIElementCopyElementAtPosition(AXUIElementRef, float, float, AXUIElementRef *); AXError AXUIElementCopyAttributeValue(AXUIElementRef, CFStringRef, CFTypeRef *);
 AXError AXUIElementCopyMultipleAttributeValues(AXUIElementRef, CFArrayRef, uint32_t, CFArrayRef *); AXError AXUIElementSetAttributeValue(AXUIElementRef, CFStringRef, CFTypeRef);
 AXError AXUIElementPerformAction(AXUIElementRef, CFStringRef); AXError AXUIElementCopyActionNames(AXUIElementRef, CFArrayRef *); AXError AXUIElementGetPid(AXUIElementRef, int *); AXError AXUIElementSetMessagingTimeout(AXUIElementRef, float);
 CFTypeID AXUIElementGetTypeID(void), AXValueGetTypeID(void); unsigned char AXValueGetValue(AXValueRef, uint32_t, void *); unsigned char AXIsProcessTrustedWithOptions(CFDictionaryRef); unsigned char AXIsProcessTrusted(void);
@@ -23,6 +23,7 @@ void CGEventKeyboardSetUnicodeString(CGEventRef, unsigned long, const uint16_t *
 CFArrayRef CGWindowListCopyWindowInfo(uint32_t, uint32_t); extern const CFStringRef kCGWindowLayer, kCGWindowOwnerPID;
 unsigned int CGMainDisplayID(void); CGRect CGDisplayBounds(unsigned int);
 CFStringRef LSCopyDefaultHandlerForURLScheme(CFStringRef); int CFStringCompare(CFStringRef, CFStringRef, unsigned long);
+CFTypeRef AXValueCreate(uint32_t, const void *); void CGEventSetIntegerValueField(CGEventRef, uint32_t, int64_t), CGEventSetLocation(CGEventRef, CGPoint);
 // Voice: the Mac's own on-device speech. Only the names we send are declared.
 typedef void *dispatch_semaphore_t; typedef uint64_t dispatch_time_t; dispatch_semaphore_t dispatch_semaphore_create(long); dispatch_time_t dispatch_time(dispatch_time_t, int64_t); long dispatch_semaphore_wait(dispatch_semaphore_t, dispatch_time_t); long dispatch_semaphore_signal(dispatch_semaphore_t);
 // Hot key

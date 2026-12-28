@@ -1,8 +1,9 @@
-// autohand007 for macOS: the hands, the brain connection and the command line. The window and the voice are in app.m.
+// flyhigh for macOS: the hands, the brain connection and the command line. The window and the voice are in app.m.
 #include "core.h"
 #include "app.h"
 #include "mac.h"
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <glob.h>
@@ -117,12 +118,19 @@ static AXUIElementRef frontapp(void) {
 }
 static int h_front(void *m, char *o, size_t n) { *o = 0; CFTypeRef t = attr(frontapp(), "AXTitle"); text(t, o, n); if (t) CFRelease(t); return *o != 0; }
 static void h_drop(void *m, Screen *s) { for (int i = 0; i < s->n; i++) if (s->it[i].ref) CFRelease(s->it[i].ref); s->n = 0; }
+static CGPoint menuat; static double menut;      // where a menu was opened, and when
 static int h_look(void *m, Screen *s) {
   h_drop(m, s); *s->app = *s->title = 0; AXUIElementRef a = frontapp(); if (!a) return 0;
   CFTypeRef t = attr(a, "AXTitle"), w = attr(a, "AXFocusedWindow"); text(t, s->app, sizeof s->app); if (t) CFRelease(t); if (!w) w = attr(a, "AXMainWindow"); if (!w) return 1;
   Walk k = {s, {{0, 0}, {0, 0}}, 0, now() + 900}; if ((t = attr(w, "AXTitle"))) { text(t, s->title, sizeof s->title); CFRelease(t); }
   if ((t = attr(w, "AXPosition"))) { AXValueGetValue(t, 1, &k.win.o); CFRelease(t); } if ((t = attr(w, "AXSize"))) { AXValueGetValue(t, 2, &k.win.s); CFRelease(t); }
-  walk(&k, w, 0); CFRelease(w); return 1;
+  walk(&k, w, 0); CFRelease(w);
+  // An open menu (right click, popup) is not inside the window: climb from what has the focus to the menu itself, and look among the app's own parts
+  CFTypeRef f = 0, top = 0; char r[48]; if (now() - menut < 20000 && AXUIElementCopyElementAtPosition(a, menuat.x, menuat.y, &f)) f = 0; if (!f) f = attr(a, "AXFocusedUIElement"); k.win.s.w = 0; k.end = now() + 300;
+  for (int i = 0; f && i < 8; i++) { CFTypeRef x = attr(f, "AXRole"); text(x, r, sizeof r); if (x) CFRelease(x); if (!strcmp(r, "AXMenu")) { if (top) CFRelease(top); top = CFRetain(f); } else if (strcmp(r, "AXMenuItem")) break; x = attr(f, "AXParent"); CFRelease(f); f = x; } if (f) CFRelease(f);
+  if (!top && (t = attr(a, "AXChildren"))) { for (CFIndex i = 0; i < CFArrayGetCount(t) && !top; i++) { CFTypeRef e = CFArrayGetValueAtIndex(t, i), x = attr(e, "AXRole"); text(x, r, sizeof r); if (x) CFRelease(x); if (!strcmp(r, "AXMenu")) top = CFRetain(e); } CFRelease(t); }
+  if (top) { walk(&k, top, 0); CFRelease(top); }
+  return 1;
 }
 
 // ---- moving
@@ -136,7 +144,9 @@ static int h_stopped(void *m) {
   CGPoint p = mouse(); if (fabs(p.x - mouse0.x) + fabs(p.y - mouse0.y) > 60) return halt = 1; return 0;     // the person took the mouse
 }
 static void post(CGEventRef e) { if (e) { CGEventPost(0, e); CFRelease(e); } }
+static int middle(Item *t, CGPoint *c);
 static int h_press(void *m, Item *t) {
+  if (!strcmp(t->role, "popup")) { if (middle(t, &menuat)) menut = now(); } else if (strcmp(t->role, "menuitem")) menut = 0;
   if (strcmp(t->role, "field") && strcmp(t->role, "row") && strcmp(t->role, "cell") && strcmp(t->role, "text")) { AXError e = AXUIElementPerformAction(t->ref, S("AXPress")); if (!e || e == -25204) return 1; }     // -25204: it opened something and is busy, which is a yes
   CFTypeRef v; CGRect r = {{0, 0}, {0, 0}}; if ((v = attr(t->ref, "AXPosition"))) { AXValueGetValue(v, 1, &r.o); CFRelease(v); } if ((v = attr(t->ref, "AXSize"))) { AXValueGetValue(v, 2, &r.s); CFRelease(v); }
   if (r.s.w <= 0 || h_stopped(0)) return 0;
@@ -155,7 +165,7 @@ static int h_type(void *m, const char *s) {
   return 1;
 }
 static int h_key(void *m, const char *k) {
-  static const struct { const char *n; int c; } K[] = {{"a", 0}, {"s", 1}, {"d", 2}, {"f", 3}, {"h", 4}, {"g", 5}, {"z", 6}, {"x", 7}, {"c", 8}, {"v", 9}, {"b", 11}, {"q", 12}, {"w", 13}, {"e", 14}, {"r", 15}, {"y", 16}, {"t", 17}, {"1", 18}, {"2", 19}, {"3", 20}, {"4", 21}, {"6", 22}, {"5", 23}, {"=", 24}, {"9", 25}, {"7", 26}, {"-", 27}, {"8", 28}, {"0", 29}, {"]", 30}, {"o", 31}, {"u", 32}, {"[", 33}, {"i", 34}, {"p", 35}, {"return", 36}, {"enter", 36}, {"l", 37}, {"j", 38}, {"'", 39}, {"k", 40}, {";", 41}, {"\\", 42}, {",", 43}, {"/", 44}, {"n", 45}, {"m", 46}, {".", 47}, {"tab", 48}, {"space", 49}, {"`", 50}, {"delete", 51}, {"backspace", 51}, {"esc", 53}, {"escape", 53}, {"left", 123}, {"right", 124}, {"down", 125}, {"up", 126}, {"home", 115}, {"end", 119}, {"pageup", 116}, {"pagedown", 121}, {0, 0}};
+  static const struct { const char *n; int c; } K[] = {{"a", 0}, {"s", 1}, {"d", 2}, {"f", 3}, {"h", 4}, {"g", 5}, {"z", 6}, {"x", 7}, {"c", 8}, {"v", 9}, {"b", 11}, {"q", 12}, {"w", 13}, {"e", 14}, {"r", 15}, {"y", 16}, {"t", 17}, {"1", 18}, {"2", 19}, {"3", 20}, {"4", 21}, {"6", 22}, {"5", 23}, {"=", 24}, {"9", 25}, {"7", 26}, {"-", 27}, {"8", 28}, {"0", 29}, {"]", 30}, {"o", 31}, {"u", 32}, {"[", 33}, {"i", 34}, {"p", 35}, {"return", 36}, {"enter", 36}, {"l", 37}, {"j", 38}, {"'", 39}, {"k", 40}, {";", 41}, {"\\", 42}, {",", 43}, {"/", 44}, {"n", 45}, {"m", 46}, {".", 47}, {"tab", 48}, {"space", 49}, {"`", 50}, {"delete", 51}, {"backspace", 51}, {"esc", 53}, {"escape", 53}, {"left", 123}, {"right", 124}, {"down", 125}, {"up", 126}, {"home", 115}, {"end", 119}, {"pageup", 116}, {"pagedown", 121}, {"forwarddelete", 117}, {"f1", 122}, {"f2", 120}, {"f3", 99}, {"f4", 118}, {"f5", 96}, {"f6", 97}, {"f7", 98}, {"f8", 100}, {"f9", 101}, {"f10", 109}, {"f11", 103}, {"f12", 111}, {0, 0}};
   char b[64]; snprintf(b, sizeof b, "%s", k); uint64_t f = 0; int code = -1; char *sv = 0;
   for (char *t = strtok_r(b, "+ ", &sv); t; t = strtok_r(0, "+ ", &sv)) {
     if (!strcasecmp(t, "cmd") || !strcasecmp(t, "command")) f |= 1 << 20; else if (!strcasecmp(t, "shift")) f |= 1 << 17; else if (!strcasecmp(t, "ctrl") || !strcasecmp(t, "control")) f |= 1 << 18; else if (!strcasecmp(t, "alt") || !strcasecmp(t, "option") || !strcasecmp(t, "opt")) f |= 1 << 19;
@@ -164,7 +174,13 @@ static int h_key(void *m, const char *k) {
   if (code < 0) return 0; if (code >= 115) f |= 1 << 23;
   for (int d = 1; d >= 0; d--) { CGEventRef e = CGEventCreateKeyboardEvent(0, code, d); if (!e) return 0; CGEventSetFlags(e, f); post(e); usleep(6000); } return 1;
 }
-static int h_scroll(void *m, int n) { post(CGEventCreateScrollWheelEvent(0, 1, 1, -n)); return 1; }
+// Where the front window is
+static int frame(CGRect *r, AXUIElementRef *win) {
+  AXUIElementRef a = frontapp(); CFTypeRef w = attr(a, "AXFocusedWindow"), v; if (!w) w = attr(a, "AXMainWindow"); memset(r, 0, sizeof *r); if (!w) return 0;
+  if ((v = attr(w, "AXPosition"))) { AXValueGetValue(v, 1, &r->o); CFRelease(v); } if ((v = attr(w, "AXSize"))) { AXValueGetValue(v, 2, &r->s); CFRelease(v); }
+  if (win) *win = w; else CFRelease(w); return r->s.w > 0;
+}
+static int h_scroll(void *m, int n) { CGEventRef e = CGEventCreateScrollWheelEvent(0, 1, 1, -n); CGRect r; CGPoint p = mouse(); if (e && frame(&r, 0) && (p.x < r.o.x || p.y < r.o.y || p.x > r.o.x + r.s.w || p.y > r.o.y + r.s.h)) CGEventSetLocation(e, (CGPoint){r.o.x + r.s.w / 2, r.o.y + r.s.h / 2}); post(e); return 1; }     // the front window scrolls, wherever the mouse is
 static int spawn(char *const a[]) { pid_t p; int st; if (posix_spawn(&p, a[0], 0, 0, a, environ)) return 0; while (waitpid(p, &st, 0) < 0) if (errno != EINTR) return 0; return WIFEXITED(st) && !WEXITSTATUS(st); }
 // Already running with a window: bring it forward at once. Otherwise let macOS open it.
 // ---- every open window. Titles only, from the same Accessibility permission, no pictures. With want, brings the best fit to the front
@@ -222,10 +238,106 @@ static int h_menu(void *m, const char *path) {
   }
   if (at) CFRelease(at); return ok;
 }
+
+// ---- everything else a hand does
+static void home(char *p, size_t n);
+static int middle(Item *t, CGPoint *c) { CFTypeRef v; CGRect r = {{0, 0}, {0, 0}}; if ((v = attr(t->ref, "AXPosition"))) { AXValueGetValue(v, 1, &r.o); CFRelease(v); } if ((v = attr(t->ref, "AXSize"))) { AXValueGetValue(v, 2, &r.s); CFRelease(v); } *c = (CGPoint){r.o.x + r.s.w / 2, r.o.y + r.s.h / 2}; return r.s.w > 0; }
+static void mev(int type, CGPoint p, int button, int count) { CGEventRef e = CGEventCreateMouseEvent(0, type, p, button); if (e && count) CGEventSetIntegerValueField(e, 1, count); mouse0 = p; post(e); usleep(9000); }
+static void *h_hold(void *m, void *r) { return r ? (void *)CFRetain(r) : 0; } static void h_letgo(void *m, void *r) { if (r) CFRelease(r); }
+// What a program prints, at most n bytes and five seconds
+static int prints(char *const a[], char *o, size_t n) {
+  int p[2]; if (pipe(p)) return 0; posix_spawn_file_actions_t f; posix_spawn_file_actions_init(&f); posix_spawn_file_actions_adddup2(&f, p[1], 1); posix_spawn_file_actions_addclose(&f, p[0]); pid_t id; int bad = posix_spawn(&id, a[0], &f, 0, a, environ); posix_spawn_file_actions_destroy(&f); close(p[1]); if (bad) { close(p[0]); return 0; }
+  size_t k = 0; double end = now() + 5000; while (k + 1 < n) { struct pollfd q = {p[0], POLLIN, 0}; int left = end - now(); if (left <= 0 || poll(&q, 1, left) <= 0) break; ssize_t r = read(p[0], o + k, n - 1 - k); if (r <= 0) break; k += r; } o[k] = 0; close(p[0]); kill(id, SIGTERM); while (waitpid(id, 0, 0) < 0 && errno == EINTR) {} return 1;
+}
+// Files: only the person's own, never hidden ones, their Library or this program's settings. The folder is resolved, so a link cannot lead elsewhere.
+static int inside(const char *r) { const char *h = getenv("HOME"); char home_[1024]; if (strstr(r, "/.")) return 0; if (!strncmp(r, "/Volumes/", 9)) return 1; if (!h || !realpath(h, home_)) return 0; size_t l = strlen(home_); if (strncmp(r, home_, l) || (r[l] && r[l] != '/')) return 0; return strncasecmp(r + l, "/Library", 8) || (r[l + 8] && r[l + 8] != '/'); }
+static int place(const char *in, char *o, int there) {      // o is 1024 long
+  char b[1100], dir[1024]; snprintf(b, sizeof b, "%s", in); size_t l = strlen(b); if (l > 1 && *b == '"' && b[l - 1] == '"') { b[l - 1] = 0; memmove(b, b + 1, l - 1); } home(b, sizeof b); l = strlen(b); while (l > 1 && b[l - 1] == '/') b[--l] = 0; if (*b != '/' || strstr(b, "/../") || (l > 2 && !strcmp(b + l - 3, "/.."))) return 0;
+  if (there) return realpath(b, o) && inside(o);
+  char *s = strrchr(b, '/'); if (!s[1] || strlen(s) > 250) return 0; *s = 0; if (!realpath(*b ? b : "/", dir) || snprintf(o, 1024, "%s/%s", dir, s + 1) >= 1024) return 0; return inside(o);
+}
+static size_t tidy(const char *p, char *o, size_t n) { const char *h = getenv("HOME"); size_t l = h ? strlen(h) : 0; return snprintf(o, n, "%s%s\n", l && !strncmp(p, h, l) ? "~" : "", l && !strncmp(p, h, l) ? p + l : p); }
+typedef struct { char name[256]; time_t at; int dir; } Ent;
+static int newer(const void *a, const void *b) { time_t x = ((const Ent *)a)->at, y = ((const Ent *)b)->at; return x < y ? 1 : x > y ? -1 : 0; }
+static int listing(const char *p, char *o, size_t n) {
+  DIR *d = opendir(p); if (!d) { snprintf(o, n, "that folder could not be opened, macOS may be asking the person first"); return 0; } int k = 0, cap = 2000; Ent *e = calloc(cap, sizeof *e); struct dirent *x;
+  while (e && k < cap && (x = readdir(d))) { if (*x->d_name == '.') continue; char f[1300]; struct stat s; snprintf(f, sizeof f, "%s/%s", p, x->d_name); if (lstat(f, &s)) continue; snprintf(e[k].name, 256, "%s", x->d_name); e[k].at = s.st_mtime; e[k++].dir = S_ISDIR(s.st_mode); } closedir(d);
+  if (e) qsort(e, k, sizeof *e, newer); size_t z = tidy(p, o, n); for (int i = 0; e && i < k && i < 40 && z + 300 < n; i++) { char w[20]; struct tm t; localtime_r(&e[i].at, &t); strftime(w, sizeof w, "%d %b %H:%M", &t); z += snprintf(o + z, n - z, "%s%s  (%s)\n", e[i].name, e[i].dir ? "/" : "", w); } if (k > 40) snprintf(o + z, n - z, "and %d more\n", k - 40); free(e); return 1;
+}
+static int files(const char *v, const char *a, char *o, size_t n) {
+  char p[1024], q[1024]; struct stat s;
+  if (!strcmp(v, "runs")) return !place(a, p, 1) || (!stat(p, &s) && S_ISREG(s.st_mode) && s.st_mode & 0111);
+  if (!strcmp(v, "find file")) { const char *h = getenv("HOME"); if (!*a || !h) return 0; char *b = calloc(1, 200000), *sv = 0; int k = 0; size_t z = 0; if (!b) return 0; prints((char *[]){"/usr/bin/mdfind", "-onlyin", (char *)h, "-name", (char *)a, 0}, b, 200000); for (char *l = strtok_r(b, "\n", &sv); l && k < 15 && z + 1100 < n; l = strtok_r(0, "\n", &sv)) if (inside(l) && !strstr(l, "/node_modules/")) { z += tidy(l, o + z, n - z); k++; } free(b); if (!k) snprintf(o, n, "no file with that name\n"); return 1; }
+  static const char *const no = "only files in the person's own folders, and not hidden ones";
+  if (!strcmp(v, "move file") || !strcmp(v, "copy file")) {
+    char x[1100]; const char *to = 0; for (const char *c = a; (c = strstr(c, " to ")); c++) if (c[4] == '~' || c[4] == '/' || c[4] == '"') to = c; if (!to || (size_t)(to - a) >= sizeof x) { snprintf(o, n, "write it as: %s path to path", v); return 0; } memcpy(x, a, to - a); x[to - a] = 0;
+    if (!place(x, p, 1) || !place(to + 4, q, 0)) { snprintf(o, n, "%s", no); return 0; }
+    if (!stat(q, &s) && S_ISDIR(s.st_mode)) { char in[1300]; snprintf(in, sizeof in, "%s%s", q, strrchr(p, '/')); if (!place(in, q, 0)) { snprintf(o, n, "%s", no); return 0; } }
+    if (!lstat(q, &s)) { snprintf(o, n, "something with that name is already there"); return 0; }
+    if (*v == 'c') return spawn((char *[]){"/bin/cp", "-Rnp", p, q, 0}); if (!renamex_np(p, q, 4)) return 1; snprintf(o, n, errno == EXDEV ? "that is another disk, copy it instead" : "it could not be moved: %s", strerror(errno)); return 0;
+  }
+  if (!strcmp(v, "new folder")) { if (!place(a, p, 0)) { snprintf(o, n, "%s", no); return 0; } if (!mkdir(p, 0755)) return 1; snprintf(o, n, "%s", strerror(errno)); return 0; }
+  if (!place(a, p, 1)) { snprintf(o, n, "it is not there, or it is not one of the person's own files"); return 0; }
+  if (!strcmp(v, "files")) return listing(p, o, n);
+  if (!strcmp(v, "open file")) return spawn((char *[]){"/usr/bin/open", p, 0}); if (!strcmp(v, "show file")) return spawn((char *[]){"/usr/bin/open", "-R", p, 0});
+  if (!strcmp(v, "clip file")) return clip_file(p);
+  if (!strcmp(v, "trash file")) { if (!strcmp(strrchr(p, '/'), "/Desktop") || !strcmp(strrchr(p, '/'), "/Documents") || !strcmp(strrchr(p, '/'), "/Downloads") || realpath("/Volumes", q) == 0 || !strcmp(p, getenv("HOME"))) { snprintf(o, n, "not that folder"); return 0; } return file_trash(p); }
+  return 0;
+}
+// The icons at the top right: every app may have some, also those without windows
+static int extras(const char *want, char *o, size_t n) {
+  int pid[80], c = 0, hit = 0; size_t z = 0; CFArrayRef l = CGWindowListCopyWindowInfo(0, 0); for (CFIndex i = 0; l && i < CFArrayGetCount(l) && c < 80; i++) { CFDictionaryRef d = CFArrayGetValueAtIndex(l, i); int lay = 0, p = 0; CFTypeRef x = CFDictionaryGetValue(d, kCGWindowLayer), y = CFDictionaryGetValue(d, kCGWindowOwnerPID); if (x) CFNumberGetValue(x, 9, &lay); if (y) CFNumberGetValue(y, 9, &p); if (lay != 25 || p == getpid()) continue; int k = 0; while (k < c && pid[k] != p) k++; if (k == c) pid[c++] = p; } if (l) CFRelease(l);
+  CFTypeRef best = 0; int top = 0;
+  for (int i = 0; i < c; i++) { AXUIElementRef e = AXUIElementCreateApplication(pid[i]); AXUIElementSetMessagingTimeout(e, .3); CFTypeRef bar = attr(e, "AXExtrasMenuBar"), ks = attr(bar, "AXChildren"), an = attr(e, "AXTitle"); char app[64]; text(an, app, sizeof app); if (an) CFRelease(an);
+    if (ks && CFGetTypeID(ks) == CFArrayGetTypeID()) for (CFIndex q = 0; q < CFArrayGetCount(ks); q++) { CFTypeRef t = CFArrayGetValueAtIndex(ks, q); char nm[96] = ""; static const char *const by[] = {"AXTitle", "AXDescription", "AXHelp"}; for (int w = 0; w < 3 && !*nm; w++) { CFTypeRef v = attr(t, by[w]); text(v, nm, sizeof nm); if (v) CFRelease(v); } if (!*nm) snprintf(nm, sizeof nm, "%s", app); if (!*nm) continue;
+      if (!want) z += z + 200 < n ? snprintf(o + z, n - z, "%s%s%s%s\n", nm, strcmp(nm, app) ? " (" : "", strcmp(nm, app) ? app : "", strcmp(nm, app) ? ")" : "") : 0; else { int sc = !strcasecmp(nm, want) ? 4 : !strncasecmp(nm, want, strlen(want)) ? 3 : strcasestr(nm, want) ? 2 : strcasestr(app, want) ? 1 : 0; if (sc > top) { top = sc; if (best) CFRelease(best); best = CFRetain(t); } } }
+    if (ks) CFRelease(ks); if (bar) CFRelease(bar); CFRelease(e); }
+  if (!want) return 1; if (best) { AXError e = AXUIElementPerformAction(best, S("AXPress")); hit = !e || e == -25204; CFRelease(best); } if (!hit) snprintf(o, n, "no icon with that name, see menubar list"); return hit;
+}
+static int arrange(const char *a, char *o, size_t n) {
+  CGRect r; AXUIElementRef w; double b[4]; if (!frame(&r, &w)) { snprintf(o, n, "there is no window in front"); return 0; } int ok = 0;
+  if (!strncasecmp(a, "minimi", 6)) ok = !AXUIElementSetAttributeValue(w, S("AXMinimized"), kCFBooleanTrue);
+  else { int next = !strcasecmp(a, "next screen"); if (!screen_room(r.o.x + r.s.w / 2, r.o.y + r.s.h / 2, next, b)) snprintf(o, n, next ? "there is only one screen" : "no screen found"); else {
+    double x = b[0], y = b[1], W = b[2], H = b[3]; int good = 1; if (!strcasecmp(a, "left")) W /= 2; else if (!strcasecmp(a, "right")) x += W / 2, W /= 2; else if (!strcasecmp(a, "top")) H /= 2; else if (!strcasecmp(a, "bottom")) y += H / 2, H /= 2; else if (next || !strncasecmp(a, "cent", 4)) { double cw = r.s.w < W ? r.s.w : W, ch = r.s.h < H ? r.s.h : H; x += (W - cw) / 2; y += (H - ch) / 2; W = cw; H = ch; } else if (strcasecmp(a, "full")) good = 0;
+    if (!good) snprintf(o, n, "arrange takes left, right, top, bottom, full, center, minimise or next screen"); else { CGPoint p = {x, y}; CGSize s = {W, H}; CFTypeRef vp = AXValueCreate(1, &p), vs = AXValueCreate(2, &s); AXUIElementSetAttributeValue(w, S("AXSize"), vs); ok = !AXUIElementSetAttributeValue(w, S("AXPosition"), vp); AXUIElementSetAttributeValue(w, S("AXSize"), vs); CFRelease(vp); CFRelease(vs); if (!ok) snprintf(o, n, "this window does not let itself be moved"); } } }
+  CFRelease(w); return ok;
+}
+static int choose(const char *want, char *o, size_t n) {      // selects words in the field with the cursor
+  CFTypeRef f = attr(frontapp(), "AXFocusedUIElement"), v = attr(f, "AXValue"); int ok = 0; if (v && *want && CFGetTypeID(v) == CFStringGetTypeID()) { CFIndex z = CFStringGetLength(v) * 4 + 1; char *b = z < 1 << 22 ? malloc(z) : 0, *hit = b && CFStringGetCString(v, b, z, UTF8) ? strcasestr(b, want) : 0;
+    if (hit) { struct { CFIndex at, len; } r = {0, 0}; for (char *p = b; p < hit + strlen(want); p++) { int u = ((unsigned char)*p & 0xC0) == 0x80 ? 0 : (unsigned char)*p >= 0xF0 ? 2 : 1; if (p < hit) r.at += u; else r.len += u; } CFTypeRef x = AXValueCreate(4, &r); ok = !AXUIElementSetAttributeValue(f, S("AXSelectedTextRange"), x); CFRelease(x); } free(b); }
+  if (v) CFRelease(v); if (f) CFRelease(f); if (!ok) snprintf(o, n, "those words are not in the field that has the cursor"); return ok;
+}
+static void all_text(CFTypeRef e, char *o, size_t n, size_t *k, int depth, double end) {      // everything written inside a control
+  if (depth > 30 || *k + 8 > n || now() > end) return; CFTypeRef sr = attr(e, "AXSubrole"); char s[48]; text(sr, s, sizeof s); if (sr) CFRelease(sr); if (!strcmp(s, "AXSecureTextField")) return;
+  CFTypeRef v = attr(e, "AXValue"); size_t was = *k; if (v && CFGetTypeID(v) == CFStringGetTypeID() && CFStringGetLength(v)) { CFIndex z = CFStringGetLength(v) * 4 + 1; char *b = z < 1 << 22 ? malloc(z) : 0; if (b && CFStringGetCString(v, b, z, UTF8)) { size_t l = strlen(b); if (l > n - *k - 2) { l = n - *k - 2; while (l && ((unsigned char)b[l] & 0xC0) == 0x80) l--; } memcpy(o + *k, b, l); *k += l; o[(*k)++] = '\n'; o[*k] = 0; } free(b); } if (v) CFRelease(v); if (*k > was) return;
+  CFTypeRef c = attr(e, "AXChildren"); if (c && CFGetTypeID(c) == CFArrayGetTypeID() && CFArrayGetCount(c)) for (CFIndex i = 0; i < CFArrayGetCount(c); i++) all_text(CFArrayGetValueAtIndex(c, i), o, n, k, depth + 1, end); else { CFTypeRef t = attr(e, "AXTitle"); char b[300]; text(t, b, sizeof b); if (t) CFRelease(t); if (*b && *k + strlen(b) + 2 < n) *k += snprintf(o + *k, n - *k, "%s\n", b); } if (c) CFRelease(c);
+}
+// macOS takes the picture itself, the same as Shift Command 3, so no Screen Recording permission is needed. We only find the file
+static time_t newest(const char *d, char *o, size_t n) { DIR *f = opendir(d); struct dirent *x; time_t top = 0; if (!f) return -1; while ((x = readdir(f))) { char p[1300]; struct stat s; size_t l = strlen(x->d_name); if (*x->d_name == '.' || l < 5 || (strcasecmp(x->d_name + l - 4, ".png") && strcasecmp(x->d_name + l - 4, ".jpg") && strcasecmp(x->d_name + l - 5, ".heic"))) continue; snprintf(p, sizeof p, "%s/%s", d, x->d_name); if (!lstat(p, &s) && s.st_birthtime > top) { top = s.st_birthtime; snprintf(o, n, "%s", p); } } closedir(f); return top; }
+static int shoot(char *o, size_t n) {
+  char d[1100], p[1300] = ""; prints((char *[]){"/usr/bin/defaults", "read", "com.apple.screencapture", "location", 0}, d, sizeof d); d[strcspn(d, "\r\n")] = 0; if (*d == '~') home(d, sizeof d); if (*d != '/') snprintf(d, sizeof d, "%s/Desktop", getenv("HOME")); time_t t0 = time(0); if (newest(d, p, sizeof p) < 0) { snprintf(o, n, "I may not look in the folder where screenshots go"); return 0; }
+  if (!h_key(0, "cmd+shift+3")) return 0; for (int i = 0; i < 100; i++) { usleep(100000); if (h_stopped(0)) return 0; if (newest(d, p, sizeof p) >= t0) { tidy(p, o, n); return 1; } } snprintf(o, n, "the picture did not appear"); return 0;
+}
+static int h_act(void *m, const char *v, const char *a, Item *t, Item *u, char *o, size_t n) {
+  CGPoint c, d; *o = 0;
+  if (!strcmp(v, "double click") || !strcmp(v, "right click") || !strcmp(v, "hover")) { if (!middle(t, &c) || h_stopped(m)) return 0; mev(5, c, 0, 0); if (*v == 'd') for (int i = 1; i < 3; i++) mev(1, c, 0, i), mev(2, c, 0, i); else if (*v == 'r') { mev(3, c, 1, 1); mev(4, c, 1, 1); menuat = (CGPoint){c.x + 12, c.y + 12}; menut = now(); } usleep(15000); mouse0 = mouse(); return 1; }
+  if (!strcmp(v, "drag")) { if (!middle(t, &c) || !middle(u, &d) || h_stopped(m)) return 0; mev(5, c, 0, 0); mev(1, c, 0, 1); usleep(150000); int ok = 1; CGPoint p = c; for (int i = 1; i <= 25 && ok; i++) { p = (CGPoint){c.x + (d.x - c.x) * i / 25, c.y + (d.y - c.y) * i / 25}; mev(6, p, 0, 1); if (halt || CGEventSourceKeyState(1, 53)) ok = 0; } if (!ok) { halt = 1; mev(6, c, 0, 1); p = c; } usleep(250000); mev(2, p, 0, 1); usleep(15000); mouse0 = mouse(); return ok; }
+  if (!strcmp(v, "point")) { if (!app_mode) { snprintf(o, n, "pointing works from the flyhigh window"); return 0; } CGPoint z = {0, 0}; CGSize s = {0, 0}; CFTypeRef q; if ((q = attr(t->ref, "AXPosition"))) { AXValueGetValue(q, 1, &z); CFRelease(q); } if ((q = attr(t->ref, "AXSize"))) { AXValueGetValue(q, 2, &s); CFRelease(q); } if (s.w <= 0) return 0; point_at(z.x, z.y, s.w, s.h, a); return 1; }
+  if (!strcmp(v, "set")) { double w = atof(a), x = 0, lo = 0, hi = 0; CFTypeRef q; if (!isdigit((unsigned char)*a) && *a != '-' && *a != '.') { snprintf(o, n, "set needs a number"); return 0; } if ((q = attr(t->ref, "AXMinValue"))) { if (CFGetTypeID(q) == CFNumberGetTypeID()) CFNumberGetValue(q, 13, &lo); CFRelease(q); } if ((q = attr(t->ref, "AXMaxValue"))) { if (CFGetTypeID(q) == CFNumberGetTypeID()) CFNumberGetValue(q, 13, &hi); CFRelease(q); }
+    if (strchr(a, '%') && hi > lo) w = lo + (hi - lo) * w / 100; if (hi > lo) w = w < lo ? lo : w > hi ? hi : w; CFTypeRef num = CFNumberCreate(0, 13, &w); AXUIElementSetAttributeValue(t->ref, S("AXValue"), num); CFRelease(num); double was = 1e300, step = hi > lo ? (hi - lo) / 50 : .5;
+    for (int i = 0; i < 200; i++) { q = attr(t->ref, "AXValue"); int num_ = q && CFGetTypeID(q) == CFNumberGetTypeID() && CFNumberGetValue(q, 13, &x); if (q) CFRelease(q); if (!num_) return 0; if (fabs(x - w) <= step) return 1; if ((i && x == was) || h_stopped(m)) break; was = x; if (AXUIElementPerformAction(t->ref, S(x < w ? "AXIncrement" : "AXDecrement"))) break; usleep(15000); } snprintf(o, n, "it stopped at %g, its range is %g to %g", x, lo, hi); return 0; }
+  if (!strcmp(v, "read")) { size_t k = 0; if (t) all_text(t->ref, o, n, &k, 0, now() + 1500); else if (!strcasecmp(a, "clipboard")) { if (clip_text(o, n) < 0) { snprintf(o, n, "it is marked as secret, so it is not read"); return 0; } } else { CFTypeRef f = attr(frontapp(), "AXFocusedUIElement"), s = attr(f, "AXSelectedText"); text(s, o, n); if (s) CFRelease(s); if (f) CFRelease(f); } return 1; }
+  if (!strcmp(v, "select")) return choose(a, o, n); if (!strcmp(v, "arrange")) return arrange(a, o, n); if (!strcmp(v, "menubar")) return extras(strcasecmp(a, "list") ? a : 0, o, n);
+  if (!strcmp(v, "volume")) return sound(a); if (!strcmp(v, "brightness")) return !strcasecmp(a, "up") || !strcasecmp(a, "down") ? media_key(strcasecmp(a, "up") ? 3 : 2) : 0;
+  if (!strcmp(v, "media")) return media_key(!strcasecmp(a, "next") ? 17 : !strncasecmp(a, "prev", 4) ? 18 : 16);
+  if (!strcmp(v, "screenshot")) return shoot(o, n);
+  if (!strcmp(v, "lock")) return h_key(m, "ctrl+cmd+q"); if (!strcmp(v, "sleep")) return spawn((char *[]){"/usr/bin/pmset", "sleepnow", 0});
+  return files(v, a, o, n);
+}
 static int h_confirm(void *m, const char *q) { int y = ask_person(q); mouse0 = mouse(); return y; }       // no answer means no
 
-// ---- files: ~/.autohand007/config and memory.
-char *path(const char *f) { static char p[2][600]; static int i; i ^= 1; const char *h = getenv("HOME"); snprintf(p[i], 600, "%s/.autohand007%s%s", h ? h : ".", *f ? "/" : "", f); return p[i]; }
+// ---- files: ~/.flyhigh/config and memory.
+char *path(const char *f) { static char p[2][600]; static int i; i ^= 1; const char *h = getenv("HOME"); snprintf(p[i], 600, "%s/.flyhigh%s%s", h ? h : ".", *f ? "/" : "", f); return p[i]; }
 void conf(const char *key, char *o, size_t n) { *o = 0; FILE *f = fopen(path("config"), "r"); char l[1000]; size_t k = strlen(key); if (!f) return; while (fgets(l, sizeof l, f)) { char *e = strchr(l, '='); if (*l == '#' || !e) continue; char *q = e; while (q > l && q[-1] == ' ') q--; if ((size_t)(q - l) != k || strncmp(l, key, k)) continue; e++; while (*e == ' ') e++; e[strcspn(e, "\r\n")] = 0; snprintf(o, n, "%s", e); } fclose(f); }
 // A brain of the person's own naming: "NAME url", "NAME key" and "NAME model" in the config, or "NAME file", a settings file that holds them already.
 // Such a file is only read; the key is never copied.
@@ -377,7 +489,7 @@ static void keep(char kind, const char *s) {
 }
 static void h_remember(void *m, const char *s) { keep('F', s); }
 static int unkeep(void) { pthread_mutex_lock(&mm); char *b = memfile(), *last = 0; for (char *p = b; p && *p; p = strchr(p, '\n'), p = p ? p + 1 : 0) if (*p == 'F') last = p; if (last) { char *e = strchr(last, '\n'); if (e) memmove(last, e + 1, strlen(e + 1) + 1); else *last = 0; memsave(b); } free(b); pthread_mutex_unlock(&mm); return last != 0; }
-static const Hands MAC = {0, h_look, h_front, h_drop, h_press, h_focus, h_focused, h_type, h_key, h_scroll, h_open, h_url, h_browser, h_quit, h_menu, h_confirm, h_note, h_say, h_stopped, h_nap, h_ask, h_load, h_store, h_opened, h_windows, h_remember, h_window};
+static const Hands MAC = {0, h_look, h_front, h_drop, h_press, h_focus, h_focused, h_type, h_key, h_scroll, h_open, h_url, h_browser, h_quit, h_menu, h_confirm, h_note, h_say, h_stopped, h_nap, h_ask, h_load, h_store, h_opened, h_windows, h_remember, h_window, h_act, h_hold, h_letgo};
 int trusted(void) { return AXIsProcessTrusted(); }
 void logline(const char *f, ...) { FILE *o = fopen(path("log.txt"), "a"); if (!o) return; fchmod(fileno(o), 0600); time_t t = time(0); char d[32]; strftime(d, sizeof d, "%m-%d %H:%M:%S ", localtime(&t)); fputs(d, o); va_list a; va_start(a, f); vfprintf(o, f, a); va_end(a); fputc('\n', o); fclose(o); }
 static int switching(const char *t) {         // "use" or "switch to" and the name of a brain
@@ -410,7 +522,7 @@ static pthread_mutex_t doing = PTHREAD_MUTEX_INITIALIZER;
 static void context(const char *t) {        // under "doing": the conversation, the memory that fits, and how things stand
   static char before[4200], mem[5200], now_s[700]; pthread_mutex_lock(&tk); strcpy(before, now() - talkat < 1800000 ? talk : ""); pthread_mutex_unlock(&tk); recent = before;
   if (!*before) { pthread_mutex_lock(&mm); char *b = memfile(); size_t k = 0; const char *p = b ? b + strlen(b) : 0; int c = 0; while (p && p > b && c < 4) { p--; while (p > b && p[-1] != '\n') p--; if (*p != 'C' || time(0) - atol(p + 2) > 1800) break; c++; } if (c) for (; *p && k + 700 < sizeof before; p = strchr(p, '\n') + 1) { const char *x = strchr(p + 2, '\t'); if (x) k += snprintf(before + k, sizeof before - k, "%.*s\n", (int)MIN2(strcspn(x + 1, "\n"), 600), x + 1); if (!strchr(p, '\n')) break; } free(b); pthread_mutex_unlock(&mm); }      // it was restarted in the middle of a conversation
-  pthread_mutex_lock(&mm); char *b = memfile(); if (b) recollect(b, t, mem, sizeof mem); free(b); pthread_mutex_unlock(&mm); memory = mem;
+  pthread_mutex_lock(&mm); char *b = memfile(); if (b) recollect(b, t, mem, sizeof mem); free(b); pthread_mutex_unlock(&mm); memory = mem; static char st[900]; conf("instructions", st, sizeof st); standing = st;
   char who[40], d[60]; brain_name(who, sizeof who); time_t c = time(0); struct tm tm; localtime_r(&c, &tm); strftime(d, sizeof d, "%A %d %B %Y, %I:%M %p", &tm); size_t k = snprintf(now_s, sizeof now_s, "Right now: %s. The person has set your brain to: %s. Your last answers took:", d, who); if (!tooks) k += snprintf(now_s + k, sizeof now_s - k, " none yet"); for (int i = tooks > 4 ? tooks - 4 : 0; i < tooks; i++) k += snprintf(now_s + k, sizeof now_s - k, " (%s)", took[i % 4]); snprintf(now_s + k, sizeof now_s - k, ", newest last.\n"); self_now = now_s;
 }
 // Think ahead: ask while the person may still be finishing. Nothing is done with the answer until they have
@@ -435,7 +547,7 @@ static int sockaddr(struct sockaddr_un *u) { memset(u, 0, sizeof *u); u->sun_fam
 static void *door(void *p) {
   struct sockaddr_un u; int s = sockaddr(&u); unlink(u.sun_path); mode_t om = umask(077); int bad = bind(s, (void *)&u, sizeof u); umask(om); if (s < 0 || bad || listen(s, 4)) return 0;
   for (;;) { int c = accept(s, 0, 0); if (c < 0) { usleep(200000); continue; } uid_t id; gid_t g; char t[1000]; size_t k = 0; ssize_t r; struct timeval tv = {5, 0}; setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-    if (!getpeereid(c, &id, &g) && id == getuid()) { while (k + 1 < sizeof t && (r = read(c, t + k, sizeof t - 1 - k)) > 0) { k += r; if (memchr(t, '\n', k)) break; } t[k] = 0; t[strcspn(t, "\r\n")] = 0; if (*t) { if (trusted()) { replyfd = c; work(t); replyfd = -1; } else dprintf(c, "autohand007 needs the Accessibility permission\n"); } }
+    if (!getpeereid(c, &id, &g) && id == getuid()) { while (k + 1 < sizeof t && (r = read(c, t + k, sizeof t - 1 - k)) > 0) { k += r; if (memchr(t, '\n', k)) break; } t[k] = 0; t[strcspn(t, "\r\n")] = 0; if (*t) { if (trusted()) { replyfd = c; work(t); replyfd = -1; } else dprintf(c, "flyhigh needs the Accessibility permission\n"); } }
     close(c); }
   return 0;
 }
@@ -448,17 +560,18 @@ int main(int n, char **v) {
   signal(SIGPIPE, SIG_IGN); mkdir(path(""), 0700); const char *c = n > 1 ? v[1] : ""; static Screen s; static char o[60000], t[1000]; if (!identity_ok()) { fputs("This copy was changed: the name flyhigh and its builder, Hiro DXB, have to stay. See LICENSE.\n", stderr); return 3; } conf("nickname", nick, sizeof nick); known_app = app_known; known_window = windowfits;
   if (!strcmp(c, "app") || (strstr(v[0], ".app/Contents/MacOS/") && (n < 2 || !strncmp(c, "-psn", 4)))) { by_person = strcmp(c, "app") != 0; return app(); }
   for (int i = 2, k = 0; i < n && k < (int)sizeof t; i++) k += snprintf(t + k, sizeof t - k, "%s%s", i > 2 ? " " : "", v[i]);
-  if (!strcmp(c, "do") && *t) { if (knock(t)) return 0; if (!trusted()) { puts("Allow this Terminal in System Settings, Privacy & Security, Accessibility. Or put \"api = on\" in ~/.autohand007/config and restart autohand007."); return 1; } int r = work(t); brain_cool(); return r; }
+  if (!strcmp(c, "do") && *t) { if (knock(t)) return 0; if (!trusted()) { puts("Allow this Terminal in System Settings, Privacy & Security, Accessibility. Or put \"api = on\" in ~/.flyhigh/config and restart flyhigh."); return 1; } int r = work(t); brain_cool(); return r; }
   if (!strcmp(c, "look")) { if (n > 2) sleep(atoi(v[2])); mouse0 = mouse(); h_look(0, &s); render(&s, o, sizeof o); fputs(o, stdout); return 0; }
   if (!strcmp(c, "early") && *t) {         // how much thinking ahead saves: waits as if the person paused
     app_mode = 1; brain_warm(); sleep(4); context(t); static char prompt[70000]; for (int e = 0; e < 2; e++) { double a = now(); if (e) brain_early(t); double w = 1500 - (now() - a); if (w > 0) usleep(w * 1000); h_look(0, &s); ask_text(&MAC, t, "", &s, prompt, sizeof prompt); char l[600] = ""; h_ask(0, prompt, one, l); printf("%s: answer %.0f ms after the pause: %s\n", e ? "thinking ahead" : "as before", now() - a - 1500, l); brain_fresh(1); sleep(3); } brain_cool(); return 0; }
   if (!strcmp(c, "ask") && *t) { double a = now(); int k = known(t, o, sizeof o); printf("%s (%.1f ms)\n", k ? o : "that is for the brain", now() - a); return !k; }
   if (!strcmp(c, "windows")) { double a = now(); h_windows(0, o, sizeof o); printf("%s(%.0f ms)\n", o, now() - a); if (*t) { a = now(); printf("\"%s\" fits %d of 100 (%.0f ms)\n", t, windowfits(t), now() - a); } return 0; }
   if (!strcmp(c, "bench")) { if (n > 2) sleep(atoi(v[2])); double b = 1e9, a = now(); for (int i = 0; i < 10; i++) { double t = now(); h_look(0, &s); t = now() - t; if (t < b) b = t; } a = (now() - a) / 10; size_t k = render(&s, o, sizeof o); printf("%s: %d controls read as %zu bytes, best %.1f ms, average %.1f ms, peak memory %ld KB\n", s.app, s.n, k, b, a, rss()); return 0; }
-  if (!strcmp(c, "brain")) { char b[40]; if (n > 2 && !brain_set(v[2])) { puts("I do not know that one. Choose local, api, command, or a name you set up in ~/.autohand007/config, see the README."); return 1; } brain_name(b, sizeof b); printf("Brain: %s\n", b); return 0; }
+  if (!strcmp(c, "brain")) { char b[40]; if (n > 2 && !brain_set(v[2])) { puts("I do not know that one. Choose local, api, command, or a name you set up in ~/.flyhigh/config, see the README."); return 1; } brain_name(b, sizeof b); printf("Brain: %s\n", b); return 0; }
   if (!strcmp(c, "voice")) return voice_kid();
   if (!strcmp(c, "about")) { printf("flyhigh, your colleague on the Mac. Built by Hiro DXB, https://x.com/HiroDXB\nFree for noncommercial use, see LICENSE.\n"); if (*nick) printf("You call it %s.\n", nick); return 0; }
   if (!strcmp(c, "nickname") && *t) { char q[60]; snprintf(q, sizeof q, "I'll call you %.40s", t); known(q, o, sizeof o); puts(o); return 0; }
+  if (!strcmp(c, "icon") && n > 2) return icon_write(v[2]);
   if (!strcmp(c, "lines")) { char b[16]; conf("voice speed", b, sizeof b); return clip_make(*b ? atof(b) : 1.12); }
   if (!strcmp(c, "say") && *t) { printf("first sound after %.0f ms", say_wait(t)); printf(", %.0f ms once loaded\n", say_wait(t)); return 0; }
   if (!strcmp(c, "learned")) { size_t k = h_load(0, o, sizeof o - 1); for (size_t i = 0; i < k; i++) if (o[i] > 0 && o[i] < 5) fputs("{...}", stdout); else putchar(o[i]); return 0; }
@@ -471,6 +584,6 @@ int main(int n, char **v) {
     printf("Brain: %s\n", who); fflush(stdout);
     int k = h_ask(0, "Reply with the single word: ready", one, a); if (k && *a) { printf("Brain answered \"%s\", first word after %.0f ms", a, t_first); if (streams(who) && h_ask(0, "Reply with the single word: ready", one, a)) printf(", %.0f ms once started", t_first); puts(""); } else printf("Brain did not answer: %s\n", why); brain_cool(); return !(k && *a);
   }
-  puts("flyhigh (autohand007), built by Hiro DXB\n  do <task>       do it now, for example: autohand007 do open Notes and start a new note\n  brain [name]    show or change the brain: any model you like, see the README\n  doctor          check permissions, voice and brain\n  look [secs]     print the front window the way the brain sees it\n  nickname <name> what you want to call it\n  windows [title] list every open window\n  bench [secs]    time the reading\n  learned         show learned tasks      forget    forget them\n  say <text>      try the voice\nIn the app: say \"voice mode\" or \"hey flyhigh\", or press Control Option Space. Esc stops.");
+  puts("flyhigh, built by Hiro DXB\n  do <task>       do it now, for example: flyhigh do open Notes and start a new note\n  brain [name]    show or change the brain: any model you like, see the README\n  doctor          check permissions, voice and brain\n  look [secs]     print the front window the way the brain sees it\n  nickname <name> what you want to call it\n  windows [title] list every open window\n  bench [secs]    time the reading\n  learned         show learned tasks      forget    forget them\n  say <text>      try the voice\nIn the app: say \"voice mode\" or \"hey flyhigh\", or press Control Option Space. Esc stops.");
   return 0;
 }

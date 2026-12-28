@@ -6,6 +6,12 @@ extern "C" {
 #endif
 // app.m
 int app(void);
+int screen_room(double x, double y, int next, double *box);       // the free part of the screen that holds this point, or of the one after it
+int sound(const char *what); int media_key(int key);
+long clip_text(char *, size_t);                           // -1: marked as secret
+void point_at(double x, double y, double w, double h, const char *note);      // a ring and a note on the screen, for some seconds
+int clip_file(const char *path); int file_trash(const char *path);
+int icon_write(const char *path);                          // draws the app icon into a file
 void app_list(void);                                      // fills app_names for the brain
 int app_known(const char *name);                          // is there an app with this name on this Mac
 int app_find(const char *name, char *path, size_t);       // pid if it is running, and where it lives

@@ -1,11 +1,16 @@
 #!/bin/bash
-# Installs flyhigh, built by Hiro DXB. Downloads the ready-made app, checks it, and starts it. Add "remove" to take it off again.
+# Installs flyhigh, built by Hiro DXB. Downloads the ready-made app, checks it, and starts it. Add "voice" to talk with it, "remove" to take it off again.
 set -e; [ "$(uname -s)" = Darwin ] || { echo "flyhigh works on a Mac only."; exit 1; }
-V=1.0; SUM=3e3824deeebcf5917f3120c0ee2fb616e7027ed70c300e184a0a790dbbe02ae0
+V=1.1; SUM=19b9b098a15abb6f44752a360882e53312b32019d1c9af273a3a02218747d191
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; echo "Fetching flyhigh $V"
-curl -fsSL -o "$T/f.tar.gz" "https://github.com/hirodefi/flyhigh/releases/download/v$V/autohand007.tar.gz"
+curl -fsSL -o "$T/f.tar.gz" "https://github.com/hirodefi/flyhigh/releases/download/v$V/flyhigh.tar.gz"
 echo "$SUM  $T/f.tar.gz" | shasum -a 256 -c - >/dev/null || { echo "The download is not the expected file, so I stopped."; exit 1; }
-tar -xzf "$T/f.tar.gz" -C "$T"; cd "$T/autohand007"
+tar -xzf "$T/f.tar.gz" -C "$T"; cd "$T/flyhigh"
 [ "$1" = remove ] && { bash install.sh remove; exit 0; }
-[ -f "$HOME/.autohand007/voice/voice.onnx" ] || bash voice.sh || echo "The voice did not arrive, so the Mac's own voice is used for now."
-if (: </dev/tty) 2>/dev/null; then bash install.sh </dev/tty; else bash install.sh; fi      # the questions need the keyboard
+W=$1; KEY=; if (: </dev/tty) 2>/dev/null; then KEY=1; fi
+if [ -z "$W" ] && [ "$KEY" ] && [ ! -f "$HOME/.flyhigh/voice/voice.onnx" ] && [ ! -f "$HOME/.flyhigh/config" ]; then
+  echo; echo "Do you want to talk with flyhigh, or only type?"; echo "Talking needs her voice, another 77 MB. You can add it any time later."; printf "Talk? y or n: "; read -r Y </dev/tty; case "$Y" in [yY]*) W=voice;; *) W=type;; esac
+fi
+[ "$W" != voice ] || [ -f "$HOME/.flyhigh/voice/voice.onnx" ] || bash voice.sh || echo "Her voice did not arrive, so the Mac's own voice is used for now."
+export FLYHIGH_MODE="$W"
+if [ "$KEY" ]; then bash install.sh </dev/tty; else bash install.sh; fi      # the questions need the keyboard

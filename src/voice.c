@@ -1,4 +1,4 @@
-// Our own voice. "autohand007 voice" is a helper that turns text into sound with a small neural model (Piper, on this Mac).
+// Our own voice. "flyhigh voice" is a helper that turns text into sound with a small neural model (Piper, on this Mac).
 // It is started when voice mode opens and is gone when the window closes, so its memory is only used while it can talk.
 // The deck below plays the sound inside the app. Pausing it keeps the place, so a sentence can be finished later.
 #include "app.h"
@@ -62,7 +62,7 @@ static const char *const LINES[CLIP_KINDS][24] = {
   {"Done.", "All done.", "There you go.", "Okay, that's done.", "Done, all yours.", "All set.", "That's sorted.", "Done and done.", "Okay, finished.", "And, done.", 0},
   {"Anytime.", "You're welcome.", "Of course.", "Happy to help.", "No problem at all.", "Sure thing.", "My pleasure.", 0}};
 static char *clipfile(const char *t, float speed, char *o, size_t n) { uint32_t h = 2166136261u; for (const char *p = t; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u; snprintf(o, n, "%s", path("voice/said")); size_t k = strlen(o); snprintf(o + k, n - k, "/%08x-%d", h, (int)(speed * 100 + .5)); return o; }
-int clip_make(float speed) {       // "autohand007 lines": makes what is missing
+int clip_make(float speed) {       // "flyhigh lines": makes what is missing
   char f[700], g[720]; int made = 0; mkdir(path("voice/said"), 0700);
   for (int k = 0; k < CLIP_KINDS; k++) for (int i = 0; LINES[k][i]; i++) {
     if (!access(clipfile(LINES[k][i], speed, f, sizeof f), R_OK)) continue; if (!engine && load()) { puts("The voice files are not there. Run: bash voice.sh"); return 1; }
@@ -98,7 +98,7 @@ int deck_open(void (*t)(int)) {
   tell = t; if (kid) return 1; if (!deck_there()) return 0; char me[1024]; uint32_t n = sizeof me; if (_NSGetExecutablePath(me, &n)) return 0;
   int in[2], back[2]; if (pipe(in)) return 0; if (pipe(back)) { close(in[0]); close(in[1]); return 0; } fcntl(in[1], F_SETFD, FD_CLOEXEC); fcntl(back[0], F_SETFD, FD_CLOEXEC);
   posix_spawn_file_actions_t f; posix_spawnattr_t at; posix_spawn_file_actions_init(&f); posix_spawnattr_init(&at); posix_spawnattr_setflags(&at, POSIX_SPAWN_CLOEXEC_DEFAULT); posix_spawn_file_actions_adddup2(&f, in[0], 0); posix_spawn_file_actions_adddup2(&f, back[1], 1); posix_spawn_file_actions_addopen(&f, 2, "/dev/null", O_WRONLY, 0);
-  pid_t p = 0; int e = posix_spawn(&p, me, &f, &at, (char *[]){"autohand007", "voice", 0}, environ); posix_spawn_file_actions_destroy(&f); posix_spawnattr_destroy(&at); close(in[0]); close(back[1]);
+  pid_t p = 0; int e = posix_spawn(&p, me, &f, &at, (char *[]){"flyhigh", "voice", 0}, environ); posix_spawn_file_actions_destroy(&f); posix_spawnattr_destroy(&at); close(in[0]); close(back[1]);
   if (e) { close(in[1]); close(back[0]); return 0; }
   pthread_mutex_lock(&lk); kid = p; to = in[1]; pthread_mutex_unlock(&lk); Line *l = malloc(sizeof *l); *l = (Line){back[0], p}; pthread_t th; pthread_create(&th, 0, reader, l); pthread_detach(th); return 1;
 }

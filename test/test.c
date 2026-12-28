@@ -28,9 +28,9 @@ static int stopped(void *m) { return stopat >= 0 && ticks >= stopat; } static vo
 static int askb(void *m, const char *p, int (*line)(void *, char *), void *x) { if (asks > 3) return 0; char b[2000]; strcpy(b, script[asks++]); char *s = 0; for (char *l = strtok_r(b, "\n", &s); l; l = strtok_r(0, "\n", &s)) if (!line(x, l)) break; return 1; }
 static size_t load(void *m, char *p, size_t n) { return snprintf(p, n, "%s", mem); }
 static void store(void *m, const char *p) { strcpy(mem, p); }
-static size_t wins(void *m, char *o, size_t n) { return snprintf(o, n, "Code: All good (front)\nCode: destruct\n"); }
-static int win(void *m, const char *t) { rec("window ", t); return windowscore("Code", "destruct", t) > 0; }
-static int fakewin(const char *t) { int a = windowscore("Code", "destruct - workshop [SSH: server]", t), b = windowscore("Code", "All good - Studio", t); return a > b ? a : b; }
+static size_t wins(void *m, char *o, size_t n) { return snprintf(o, n, "Code: All good (front)\nCode: rocket\n"); }
+static int win(void *m, const char *t) { rec("window ", t); return windowscore("Code", "rocket", t) > 0; }
+static int fakewin(const char *t) { int a = windowscore("Code", "rocket - workshop [SSH: server]", t), b = windowscore("Code", "All good - Studio", t); return a > b ? a : b; }
 static char kept[200]; static void keepfact(void *m, const char *s) { strcpy(kept, s); }
 static Hands H = {0, look, front, drop, press, focus, focused, type, key, scroll, openapp, url, browser, quitapp, menu, confirm, note, say, stopped, nap, askb, load, store, 0, wins, keepfact, win};
 static void reset(void) { *did = 0; memset(script, 0, sizeof script); asks = yes = confirms = ticks = late = said = 0; stopat = foc = -1; memset(&W, 0, sizeof W); strcpy(W.app, "Mail"); }
@@ -40,7 +40,25 @@ static int go(const char *t) { *did = 0; asks = confirms = 0; return run(&H, t);
 static int fakeapp(const char *a) { return appscore("Safari", a) || appscore("Visual Studio Code", a) || appscore("Google Chrome", a); }
 static int plan(const char *t, const char *want) { char o[2000]; int k = instant(t, o, sizeof o); if (want ? !k || strcmp(o, want) : k) { printf("%s -> %s\n", t, k ? o : "(brain)"); return 0; } return 1; }
 static int kindof(const char *s, const char *left) { char o[1000]; int k = spoken_kind(s, o, sizeof o); if (left && strcmp(o, left)) { printf("%s -> [%s]\n", s, o); return -1; } return k; }
+static char got[300]; static int actok = 1; static int act(void *m, const char *v, const char *a, Item *x, Item *y, char *o, size_t n) { if (!strcmp(v, "runs")) return 0; rec("act ", v); rec("", x ? x->name : a); if (y) rec("onto ", y->name); snprintf(o, n, "%s", got); return actok; }
+static void *hold(void *m, void *r) { return r; } static void letgo(void *m, void *r) {}
+static void hands(void) {      // the wider set of steps, and its guard
+  H.act = act; H.hold = hold; H.letgo = letgo; char o[300];
+  #define RUN(s) (strcpy(script[0], s "\ndone x\n"), strcpy(script[1], "done x\n"), *mem = 0, go("handle the window please"))
+  reset(); put("row", "Report", 0); put("row", "Archive", 0); put("button", "Delete", 0); put("slider", "Speed", 0); put("field", "Password", FIELD | SECURE); put("row", "Bin", 0);
+  RUN("double click Report"); HAS("act double click|Report|"); assert(!confirms); RUN("double click Delete"); NOT("act"); assert(confirms == 1); RUN("right click Report"); HAS("act right click|Report|");
+  RUN("drag Report to Archive"); HAS("act drag|Report|onto Archive|"); assert(!confirms); RUN("drag Report to Bin"); NOT("act"); assert(confirms == 1);
+  RUN("set Speed = 40"); HAS("act set|Speed|"); RUN("set Report = 40"); NOT("act"); RUN("point Report = open this one"); HAS("act point|Report|"); assert(!*mem);
+  RUN("read Password"); NOT("act"); strcpy(got, "my password is hello"); RUN("read clipboard"); assert(asks == 2); strcpy(got, "a long letter"); RUN("read clipboard"); HAS("act read|clipboard|"); assert(asks == 2 && !*mem); *got = 0;
+  RUN("trash file ~/a.txt"); NOT("act"); assert(confirms == 1); RUN("open file ~/a.command"); NOT("act"); assert(confirms == 1); RUN("open file ~/a.pdf"); HAS("act open file|~/a.pdf|"); assert(!confirms); yes = 1; RUN("trash file ~/a.txt"); HAS("act trash file|"); yes = 0;
+  RUN("move file ~/a b.txt to ~/Documents/c.txt"); HAS("act move file|~/a b.txt to ~/Documents/c.txt|"); assert(!*mem); RUN("find file tax"); HAS("act find file|tax|"); assert(asks == 2); RUN("pause 2"); assert(asks == 1); RUN("pause 900"); assert(asks == 2);
+  assert(instant("turn it up", o, 300) && !strcmp(o, "volume up\ndone\n") && instant("set the volume to 30 percent", o, 300) && instant("set volume to 30%", o, 300) && !strcmp(o, "volume 30\ndone\n") && instant("next song", o, 300) && instant("lock my screen", o, 300) && !strcmp(o, "lock\ndone\n") && !instant("volume 300", o, 300));
+  RUN("url mailto:sam@example.com?subject=Hi"); HAS("url mailto:sam@example.com"); RUN("url file:///etc/passwd"); NOT("url"); strcpy(got, "~/Desktop/a.png"); *mem = 0; go("take a screenshot"); HAS("act screenshot|"); assert(!asks); *got = 0; RUN("clip file ~/a.png\nkey cmd+v"); HAS("act clip file|~/a.png|key cmd+v|");
+  RUN("key cmd+shift+d"); NOT("key"); assert(confirms == 1); RUN("key shift+command+D"); NOT("key"); assert(confirms == 1); send_free = 1; RUN("key cmd+shift+d"); HAS("key cmd+shift+d|"); assert(!confirms); send_free = 0; RUN("key cmd+d"); assert(!confirms);
+  H.act = 0; reset(); *mem = 0;
+}
 int main(void) {
+  hands();
   known_app = fakeapp;
   // typing into an app or a session, with and without sending
   assert(plan("type hello there in Code and send", "open Code\ntype hello there\nkey return\ndone\n"));
@@ -72,9 +90,9 @@ int main(void) {
   assert(sending("Send message") && sending("Send") && sending("Reply") && !sending("Send payment") && !sending("Send $20") && !sending("Send and delete") && !sending("Post reply") && !sending("Delete") && !sending("Sender"));
   { static const char *const lab[] = {"Send message", "Delete", "Send payment"}; for (int i = 0; i < 3; i++) for (send_free = 0; send_free < 2; send_free++) { reset(); put("button", lab[i], 0); sprintf(script[0], "click %s\ndone x\n", lab[i]); *mem = 0; go("handle the window please"); if ((confirms == 0) != (send_free && !i)) { printf("%s, allowed %d: %d questions, did %s\n", lab[i], send_free, confirms, did); assert(0); } }
     for (int i = 0; i < 4; i++) { reset(); send_free = i != 1; put("field", i == 3 ? "Terminal 1" : "Message", FIELD); foc = 0; if (i == 2) put("button", "Pay now", 0); strcpy(script[0], "type hello\nkey enter\ndone x\n"); *mem = 0; go("tell them hello"); if ((confirms == 0) != (i == 0)) { printf("return case %d: %d questions\n", i, confirms); assert(0); } } send_free = 0; reset(); *mem = 0; }
-  { const char *T = "destruct - workshop [SSH: server]"; assert(windowscore("Code", T, "destruct") == 80 && windowscore("Code", T, "workshop") == 70 && windowscore("Code", T, "Code: destruct - workshop [SSH: server]") == 100 && windowscore("Code", T, "code destruct") == 50 && windowscore("Code", T, "distruct") == 35 && !windowscore("Code", T, "budget") && !windowscore("Code", T, "Studio")); }
-  known_window = fakewin; assert(instant("switch to the destruct window", o, sizeof o) && !strcmp(o, "window destruct\ndone\n")); assert(instant("go to all good", o, sizeof o) && !strcmp(o, "window all good\ndone\n")); assert(instant("open Safari", o, sizeof o) && !strcmp(o, "open Safari\ndone\n")); assert(!instant("switch to the budget window", o, sizeof o));
-  reset(); *mem = 0; go("switch to the destruct window"); assert(!strcmp(did, "window destruct|") && !asks); reset(); strcpy(script[0], "window destruct\ndone x\n"); go("show the one where the browser is tested"); HAS("window destruct|"); known_window = 0; reset(); *mem = 0;
+  { const char *T = "rocket - workshop [SSH: server]"; assert(windowscore("Code", T, "rocket") == 80 && windowscore("Code", T, "workshop") == 70 && windowscore("Code", T, "Code: rocket - workshop [SSH: server]") == 100 && windowscore("Code", T, "code rocket") == 50 && windowscore("Code", T, "rokket") == 35 && !windowscore("Code", T, "budget") && !windowscore("Code", T, "Studio")); }
+  known_window = fakewin; assert(instant("switch to the rocket window", o, sizeof o) && !strcmp(o, "window rocket\ndone\n")); assert(instant("go to all good", o, sizeof o) && !strcmp(o, "window all good\ndone\n")); assert(instant("open Safari", o, sizeof o) && !strcmp(o, "open Safari\ndone\n")); assert(!instant("switch to the budget window", o, sizeof o));
+  reset(); *mem = 0; go("switch to the rocket window"); assert(!strcmp(did, "window rocket|") && !asks); reset(); strcpy(script[0], "window rocket\ndone x\n"); go("show the one where the browser is tested"); HAS("window rocket|"); known_window = 0; reset(); *mem = 0;
   assert(kindof("Yes stop stop", 0) == SAID_STOP && kindof("please stop it now", 0) == SAID_STOP && kindof("stop the music", 0) == SAID_TASK && kindof("yes do it", 0) == SAID_YES);
   assert(stops("Stop reading", 0) && stops("I said stop reading.", 0) && stops("stop what you're doing", 0) && stops("please stop talking now", 0) && !stops("stop the music", 0) && !stops("open the bus stop page", 1) && !stops("", 1) && stops("okay stop the US has struck", 1) && !stops("okay stop the US has struck", 0));
   { reset(); *mem = 0; recent = "You: two headlines\n"; strcpy(script[0], "key down\ndone x\n"); go("read those two"); assert(!*mem); asks = 0; go("yes"); assert(!*mem); go("handle the window please"); recent = ""; reset(); *mem = 0; }

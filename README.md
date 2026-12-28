@@ -7,7 +7,11 @@ Meet flyhigh - free, all the code is open, and I think she works better than any
 **What she can do**
 
 - Opens your apps, finds and switches between all your windows
-- Types, clicks and sends messages for you
+- Types, clicks, double clicks, right clicks, drags and sends messages for you
+- Takes a screenshot and attaches it, or any file, to your email or chat
+- Finds, opens, moves and copies your files, puts them in the Trash when you say yes
+- Puts windows side by side, changes volume and brightness, plays your music, locks the screen
+- Points at things on your screen when you ask "where do I change this?"
 - Answers you out loud, and you can talk over her any time
 - Remembers what you tell her and what you two were doing
 - Works from across the room, with just an earphone in
@@ -28,13 +32,15 @@ You need a Mac with macOS 11 or newer, Intel or Apple Silicon. Open Terminal, pa
 
     curl -fsSL https://raw.githubusercontent.com/hirodefi/flyhigh/main/get.sh | bash
 
-It asks you two things - what you want to call it, and which AI model it should think with. Then just do this:
+It asks you three things - do you want to talk or only type, what you want to call it, and which AI model it should think with. Then just do this:
 
-1. Go to System Settings > Privacy & Security > Accessibility and turn on **flyhigh** (you may see it as autohand007, that's its file name)
+1. Go to System Settings > Privacy & Security > Accessibility and turn on **flyhigh**
 2. Press **Control Option Space** once and allow the microphone and speech
 3. Say **"hey flyhigh"** - when it answers you, tell it what to do
 
 That's it.
+
+**Voice is optional.** If you only want to type and get things done, say no when it asks and you skip a 77 MB download. No microphone needed, just press Control Option Space and type. Changed your mind? Same line as above, but end it with `| bash -s voice`
 
 Something not working? Run `~/.local/bin/flyhigh doctor` and it tells you what's wrong.
 Want it gone? Same line as above, but end it with `| bash -s remove`
@@ -51,16 +57,23 @@ One honest note - I use it on an Intel Mac. The Apple Silicon version is there b
 | "type hello in Notes" | opens it and types |
 | "remember that my sister lives in Pune" | keeps it, ask about it any time |
 | "forget that" | drops the last thing you told it |
+| "find my tax file and open it" | looks for it and opens it |
+| "put this window on the left" | done, no AI needed |
+| "take a screenshot and email it to Sam" | does it, and asks before sending |
+| "volume 30" or "next song" | same, instant |
+| "show me where to turn on dark mode" | points at it on your screen |
 | "stop" | stops right there. Esc or moving the mouse works too |
 | "I'll call you Nova" | that's your nickname for it, and "hey Nova" wakes it up |
 | "bye flyhigh" | closes the window, still listens for its name |
 | "flyhigh shut down" | fully off. Click it in the Dock to bring it back |
 
+While it works you only see its small icon at the bottom left. Click the icon to see what it's doing or to type, click again to hide it.
+
 You can talk over it too. It stops, listens to you, then carries on.
 
 ## Pick your own brain
 
-flyhigh is the system, the brain is up to you. Any AI model you like, and you can change it whenever you want. It's all in `~/.autohand007/config`
+flyhigh is the system, the brain is up to you. Any AI model you like, and you can change it whenever you want. It's all in `~/.flyhigh/config`
 
 An open model running on your Mac (a model server on port 11434):
 
@@ -79,19 +92,22 @@ Any command that takes a question and prints the answer:
     brain = command
     command = my-tool --quiet
 
-Got more than one? Give each a name like `fast url`, `fast key`, `fast model`, add `brains = local, fast` and just say "use fast".
+Want it to always do something your way? Add a line like `instructions = Use Mail for email. Keep answers short.`
+
+Got more than one brain? Give each a name like `fast url`, `fast key`, `fast model`, add `brains = local, fast` and just say "use fast".
 
 ## What it can and can't do on your Mac
 
 - It asks you before it sends, posts, pays, deletes or installs anything. If you're tired of saying yes to messages, add `send = on` and it sends them without asking
-- It never touches your passwords and never takes screenshots. It reads the text of your windows, that's all
+- It never touches your passwords. It reads the text of your windows, that's all. It takes a screenshot only when you ask, and it's just a file on your Mac. So it can't see what's inside a picture, a video or a game yet
+- It only works with your own files. Hidden files, your Library folder and the system are off limits, and it never writes over a file
 - When it needs the brain, it sends your words, the text of the front window, your window titles and the memories that fit to the brain you picked. If that model runs on your Mac, it stays on your Mac
 - Your voice is understood on your Mac if macOS supports your language, if not Apple does it. `doctor` tells you which one
 - Its memory is a simple file on your Mac. `~/.local/bin/flyhigh memory` shows it, `~/.local/bin/flyhigh forget memory` clears it
 
 ## Want to build it yourself?
 
-Run `xcode-select --install` once, then `./dev.sh` in this folder - it tests, builds and installs. For its own voice run `bash voice.sh` (around 100 MB). How everything works is in [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
+Run `xcode-select --install` once, then `./dev.sh` in this folder - it tests, builds and installs. For its own voice run `bash voice.sh`. How everything works is in [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
 
 Why C? We tried the same job in C and in Blood 0.0.25 on my Intel Mac. C took 0.29 to 0.31 seconds and 9 KB, Blood took 0.33 to 0.35 seconds and 130 KB. Just our own test, but that settled it for us.
 
