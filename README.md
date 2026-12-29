@@ -44,11 +44,7 @@ That's it.
 
 **Voice is optional.** Do you want flyhigh to talk to you in voice, or only text in response? Pick only text and you skip a 27 MB download. You can still speak or type to her, she just answers on the screen. Changed your mind? Same line as above, but end it with `| bash -s voice`
 
-**Want her to sound different?** Pick another voice, she uses it from your next conversation on:
-
-    ~/.local/bin/flyhigh voice kristin
-
-There's `kristin` and `ljspeech` (American), `cori` (British), `alba` (Scottish) and `first` for the one she came with. Each is about 16 MB to download.
+**Want to switch her voice?** Run `~/.local/bin/flyhigh voice kristin` in Terminal - you can pick `kristin`, `ljspeech`, `cori`, `alba`, or `first` to go back to the one she came with.
 
 **She mishears you?** Give her a second ear. It listens to your whole sentence again the moment you pause, takes about a tenth of a second, and everything stays on your Mac. In our test with 48 spoken commands the Mac alone got 28 fully right, with the second ear it was 44. With noise around it went from 8 to 38. Those were computer voices, so your numbers will be different. It's English only, 71 MB to download and around 110 MB more RAM on a call. Same line as above, but end it with `| bash -s ear`
 
