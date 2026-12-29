@@ -1,6 +1,6 @@
 #!/bin/bash
 # Fetches flyhigh's second ear into ~/.flyhigh/ear: a small model that hears every sentence again and is right more often. English only.
-# 71 MB to download, about 18 MB more when her voice is not there. Run: bash ear.sh      Remove: bash ear.sh remove
+# 71 MB to download, about 10 MB more when her voice is not there. Run: bash ear.sh      Remove: bash ear.sh remove
 # Checked by checksum. Pass a folder that already holds the files to use those: bash ear.sh /that/folder
 set -e; H="$HOME/.flyhigh"; E="$H/ear"; [ "$1" = remove ] && { rm -rf "$E"; echo "Removed. The Mac's own ear is used."; exit 0; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; R=https://huggingface.co/BananaPeelLabs/peel-listen-1/resolve/e0b0d515b74bdc63f7ca8dd63a95493038d35392; mkdir "$T/ear"

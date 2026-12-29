@@ -29,6 +29,7 @@ enum { DECK_SOUND, DECK_OVER, DECK_LOST }; enum { CLIP_WAKE, CLIP_THINK, CLIP_LO
 int clip_make(float speed); const char *deck_clip(int kind, float speed, float volume, void (*tell)(int));
 int voice_kid(void), deck_there(void), deck_open(void (*tell)(int)), deck_say(const char *, float speed, float volume), deck_busy(void), deck_pause(void);
 void deck_resume(void), deck_clear(void), deck_still(void), deck_close(void);
+int unpack(const char *from, const char *to);
 int words_kid(void), words_there(void); void words_open(void), words_close(void), words_ask(const float *, int n, const char *names, void (^got)(const char *));      // the second ear
 // mac.c
 extern volatile int halt; extern int app_mode, by_person; extern char spoken[1200];

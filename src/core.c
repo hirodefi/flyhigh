@@ -666,3 +666,14 @@ int second(const char *first, const char *t, char *out, size_t n) {
   if ((b + 1) * 2 < a + 1 || b > a * 2 + 3) return 0;      // it lost half, or made something up
   return !(wake(first) && !wake(out)) && !(shutoff(first) && !shutoff(out));
 }
+
+// Sounds people make, written so the voice says them: "hmm" it knows, but "mm", "hm" and "mhm" it would spell letter by letter.
+void sayable(const char *s, char *o, size_t n) {
+  size_t k = 0; *o = 0; for (const char *p = s; *p && k + 14 < n;) {
+    if (!isalpha((unsigned char)*p) || (p > s && (isalnum((unsigned char)p[-1]) || p[-1] == '\''))) { o[k++] = *p++; o[k] = 0; continue; }
+    char w[12]; size_t l = 0, m = 0, h = 0, up = 0, dash = 0; const char *e = p; while (isalpha((unsigned char)*e) || (*e == '-' && isalpha((unsigned char)e[1]))) { char c = tolower((unsigned char)*e); m += c == 'm'; h += c == 'h'; dash += c == '-'; up += isupper((unsigned char)*e) != 0; if (l < sizeof w - 1) w[l] = c; l++; e++; }
+    w[l < sizeof w ? l : sizeof w - 1] = 0; const char *t = 0; const char *b = p; while (b > s && b[-1] == ' ') b--; int unit = b > s && isdigit((unsigned char)b[-1]);      /* 5 mm */
+    if (m && m + h + dash == l && l > 1 && up < 2 && !unit && *e != '\'') t = dash || (w[0] == 'm' && h) ? "uh-huh" : "hmm"; else if (unit && !strcmp(w, "mm")) t = "millimetres"; else if (h > 1 && l == h + 1 && w[0] == 's' && up < 2) t = "shush";
+    if (t) { k += snprintf(o + k, n - k, "%s", t); if (up) o[k - strlen(t)] = toupper((unsigned char)*t); } else while (p < e && k + 1 < n) o[k++] = *p++; p = e; o[k] = 0;
+  }
+}

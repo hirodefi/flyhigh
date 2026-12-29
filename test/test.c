@@ -164,5 +164,7 @@ int main(void) {
     assert(!second("Volume 30", "volume<cap> thirty<.>", b, sizeof b)); assert(!second("open google.com", "open google dot com", b, sizeof b)); assert(second("Close it.", "close it<.>", b, sizeof b));
     assert(!second("hey flyhigh open Notes", "hey flit high open notes", b, sizeof b)); assert(second("hey flyhigh open nodes", "hey fly high open notes", b, sizeof b)); assert(!second("open the budget window on the left", "open", b, sizeof b));
     assert(!second("yes", "<.>", b, sizeof b)); assert(!second("yes", "", b, sizeof b)); assert(!second("flyhigh shut down", "flee high shot town", b, sizeof b)); assert(!second("a", "<cap", b, sizeof b)); char c[5]; second("abc", "abcdefghij", c, sizeof c); assert(strlen(c) == 4); }
+  { char b[200]; const char *t[][2] = {{"Mm, yeah?", "Hmm, yeah?"}, {"hm okay", "hmm okay"}, {"Hmmmm...", "Hmm..."}, {"Mm-hmm, sure", "Uh-huh, sure"}, {"mhm", "uh-huh"}, {"it is 5 mm wide", "it is 5 millimetres wide"}, {"5mm", "5mm"}, {"HM and I'm him", "HM and I'm him"}, {"Shh.", "Shush."}, {"hammer home, mum", "hammer home, mum"}, {"", ""}};
+    for (int i = 0; i < 11; i++) { sayable(t[i][0], b, sizeof b); if (strcmp(b, t[i][1])) { printf("%s -> %s\n", t[i][0], b); assert(0); } } char c[20]; sayable("mm mm mm mm mm mm mm mm", c, sizeof c); assert(strlen(c) < 20); }
   puts("all core checks passed");
 }

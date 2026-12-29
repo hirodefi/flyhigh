@@ -48,7 +48,7 @@ static int load(void) {
 int voice_kid(void) {
   int bad = load(); if (bad) return bad; void *t = engine; signal(SIGUSR1, onskip); signal(SIGPIPE, SIG_DFL);
   char l[2000]; while (fgets(l, sizeof l, stdin)) {
-    skip = 0; char *e; int id = strtol(l, &e, 10); float speed = strtof(e, &e); int first = 1; e[strcspn(e, "\n")] = 0;
+    skip = 0; char *e, say[2400]; int id = strtol(l, &e, 10); float speed = strtof(e, &e); int first = 1; e[strcspn(e, "\n")] = 0; sayable(e, say, sizeof say); e = say;
     for (int k; !skip && (k = clause(e, first)); e += k, first = 0) {
       char c[2000]; memcpy(c, e, k); c[k] = 0; const Sound *a = make(t, c, 0, speed); if (!a) continue;
       Head hd = {id, a->n, a->rate}; int ok = a->n <= 0 || (put(&hd, sizeof hd) && put(a->p, a->n * sizeof(float))); done(a); if (!ok) return 0;
@@ -76,13 +76,25 @@ int words_kid(void) {
   _exit(0);
 }
 
+// A voice travels packed, one byte for each weight (tools/pack.py). Here it becomes the normal model again, so it runs at full speed
+int unpack(const char *from, const char *to) {
+  FILE *f = fopen(from, "r"); if (!f) return 1; int h[3]; int (*s)[2] = 0; char *b = 0; int ok = 0, at = 0; if (fread(h, 4, 3, f) != 3 || memcmp(h, "FLYV", 4) || h[1] <= 0 || h[1] > 1 << 28 || h[2] < 0 || h[2] > 10000) goto end;
+  s = malloc(h[2] * sizeof *s + 1); b = malloc(h[1]); if (!s || !b || fread(s, sizeof *s, h[2], f) != (size_t)h[2]) goto end;
+  for (int i = 0; i <= h[2]; i++) {
+    int p = i < h[2] ? s[i][0] : h[1], l = i < h[2] ? s[i][1] : 0; if (p < at || l < 0 || l % 4 || l > h[1] - p || fread(b + at, 1, p - at, f) != (size_t)(p - at)) goto end; at = p + l;
+    for (int k = 0; k < l / 4; k += 64) { float q, w[64]; signed char c[64]; int n = l / 4 - k < 64 ? l / 4 - k : 64; if (fread(&q, 4, 1, f) != 1 || fread(c, 1, n, f) != (size_t)n) goto end; for (int j = 0; j < n; j++) w[j] = c[j] * q; memcpy(b + p + k * 4, w, n * 4); }
+  }
+  FILE *o = fopen(to, "w"); if (o) { ok = fwrite(b, 1, h[1], o) == (size_t)h[1]; ok &= !fclose(o); }
+end: fclose(f); free(s); free(b); return !ok;
+}
+
 // ---- small talk: short lines made once in the same voice and kept as sound (about 40 KB a second), so they play at once,
 // also before the helper has loaded. A changed line or pace gets a new file.
 static const char *const LINES[CLIP_KINDS][24] = {
-  {"Yeah?", "Hey, I'm here.", "Yes, I'm here.", "Everything okay?", "What do you want me to do?", "I'm listening.", "Hey! What's up?", "Mm, yeah?", "Ready when you are.", "Hi, go ahead.", "Yes? Tell me.", "Ahh, I'm awake.", "Right here.", "What can I do for you?", 0},
+  {"Yeah?", "Hey, I'm here.", "Yes, I'm here.", "Everything okay?", "What do you want me to do?", "I'm listening.", "Hey! What's up?", "Hmm, yeah?", "Ready when you are.", "Hi, go ahead.", "Yes? Tell me.", "Ahh, I'm awake.", "Right here.", "What can I do for you?", 0},
   {"Hmm, let me think.", "Okay, one sec.", "Oh, let me see.", "Hmm, give me a moment.", "Right, let me see.", "Okay, on it.", "Let me work that out.", "Sure, just a second.", "Alright, let me look.", "Got it, one moment.", 0},
   {"Hmm, checking.", "Looking that up, please wait a sec.", "Let me find that for you.", "Okay, let me check.", "One sec, I'm looking.", "Let me have a look.", "Searching now.", "Good question, let me check.", 0},
-  {"Hmm, this is interesting.", "Hmm, taking longer, huh.", "Please bear with me.", "This is taking a bit more time.", "Still on it.", "Almost there.", "Still looking, hang on.", "Hmm, this one takes a little longer.", "Just a bit more.", "Okay, okay, nearly there.", "Hmm, let me see.", "Still here, still working on it.", "Oh, this is a tricky one.", "Not long now.", "Mm, one more moment.", "Hang in there.", 0},
+  {"Hmm, this is interesting.", "Hmm, taking longer, huh.", "Please bear with me.", "This is taking a bit more time.", "Still on it.", "Almost there.", "Still looking, hang on.", "Hmm, this one takes a little longer.", "Just a bit more.", "Okay, okay, nearly there.", "Hmm, let me see.", "Still here, still working on it.", "Oh, this is a tricky one.", "Not long now.", "Hmm, one more moment.", "Hang in there.", 0},
   {"Ahh, found it.", "Yes, got it.", "Okay, here it is.", "Got what you're looking for.", "Ah, here we go.", "Alright, so.", "Okay, so.", "There it is.", "Found it.", "Oh, here's what I found.", "Right, here you go.", "Yes! Here it is.", 0},
   {"Done.", "All done.", "There you go.", "Okay, that's done.", "Done, all yours.", "All set.", "That's sorted.", "Done and done.", "Okay, finished.", "And, done.", 0},
   {"Anytime.", "You're welcome.", "Of course.", "Happy to help.", "No problem at all.", "Sure thing.", "My pleasure.", 0}};

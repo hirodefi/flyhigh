@@ -556,6 +556,10 @@ static int knock(const char *t) { struct sockaddr_un u; int s = sockaddr(&u); if
 
 static long rss(void) { struct rusage r; getrusage(0, &r); return r.ru_maxrss / 1024; }
 static int one(void *x, char *l) { snprintf(x, 200, "%s", l); return 0; }
+static int script(const char *name, const char *with) {      // brain.sh, voice.sh and ear.sh travel inside the app
+  char me[1024], in[2048], f[40]; uint32_t k = sizeof me; if (_NSGetExecutablePath(me, &k) || !realpath(me, in) || !strstr(in, "/MacOS/")) { printf("Run this from the installed app: ~/.local/bin/flyhigh %s\n", name); return 1; }
+  snprintf(f, sizeof f, "/Resources/%s.sh", name); strcpy(strstr(in, "/MacOS/"), f); execl("/bin/bash", "bash", in, with, (char *)0); return 1;
+}
 int main(int n, char **v) {
   signal(SIGPIPE, SIG_IGN); mkdir(path(""), 0700); const char *c = n > 1 ? v[1] : ""; static Screen s; static char o[60000], t[1000]; if (!identity_ok()) { fputs("This copy was changed: the name flyhigh and its builder, Hiro DXB, have to stay. See LICENSE.\n", stderr); return 3; } conf("nickname", nick, sizeof nick); known_app = app_known; known_window = windowfits;
   if (!strcmp(c, "app") || (strstr(v[0], ".app/Contents/MacOS/") && (n < 2 || !strncmp(c, "-psn", 4)))) { by_person = strcmp(c, "app") != 0; return app(); }
@@ -567,8 +571,10 @@ int main(int n, char **v) {
   if (!strcmp(c, "ask") && *t) { double a = now(); int k = known(t, o, sizeof o); printf("%s (%.1f ms)\n", k ? o : "that is for the brain", now() - a); return !k; }
   if (!strcmp(c, "windows")) { double a = now(); h_windows(0, o, sizeof o); printf("%s(%.0f ms)\n", o, now() - a); if (*t) { a = now(); printf("\"%s\" fits %d of 100 (%.0f ms)\n", t, windowfits(t), now() - a); } return 0; }
   if (!strcmp(c, "bench")) { if (n > 2) sleep(atoi(v[2])); double b = 1e9, a = now(); for (int i = 0; i < 10; i++) { double t = now(); h_look(0, &s); t = now() - t; if (t < b) b = t; } a = (now() - a) / 10; size_t k = render(&s, o, sizeof o); printf("%s: %d controls read as %zu bytes, best %.1f ms, average %.1f ms, peak memory %ld KB\n", s.app, s.n, k, b, a, rss()); return 0; }
-  if (!strcmp(c, "brain")) { char b[40]; if (n > 2 && (n > 3 || !brain_ok(v[2]) || !brain_set(v[2]))) { char me[1024], in[2048]; uint32_t k = sizeof me; if (_NSGetExecutablePath(me, &k) || !realpath(me, in) || !strstr(in, "/MacOS/")) { puts("Run this from the installed app: ~/.local/bin/flyhigh brain NAME"); return 1; } strcpy(strstr(in, "/MacOS/"), "/Resources/brain.sh"); execl("/bin/bash", "bash", in, t, (char *)0); return 1; } /* not set up yet: look for it on this Mac */ brain_name(b, sizeof b); printf("Brain: %s\n", b); return 0; }
-  if (!strcmp(c, "voice")) return voice_kid();
+  if (!strcmp(c, "brain")) { char b[40]; if (n > 2 && (n > 3 || !brain_ok(v[2]) || !brain_set(v[2]))) return script("brain", t); /* not set up yet: look for it on this Mac */ brain_name(b, sizeof b); printf("Brain: %s\n", b); return 0; }
+  if (!strcmp(c, "voice") && n < 3) return voice_kid();
+  if (!strcmp(c, "voice") || !strcmp(c, "ear")) return script(c, n > 2 ? v[2] : 0);      // another voice, or the second ear
+  if (!strcmp(c, "unpack") && n > 3) return unpack(v[2], v[3]);
   if (!strcmp(c, "words")) return words_kid();
   if (!strcmp(c, "about")) { printf("flyhigh, your colleague on the Mac. Built by Hiro DXB, https://x.com/HiroDXB\nFree for noncommercial use, see LICENSE.\n"); if (*nick) printf("You call it %s.\n", nick); return 0; }
   if (!strcmp(c, "nickname") && *t) { char q[60]; snprintf(q, sizeof q, "I'll call you %.40s", t); known(q, o, sizeof o); puts(o); return 0; }
@@ -585,6 +591,6 @@ int main(int n, char **v) {
     printf("Brain: %s\n", who); fflush(stdout);
     int k = h_ask(0, "Reply with the single word: ready", one, a); if (k && *a) { printf("Brain answered \"%s\", first word after %.0f ms", a, t_first); if (streams(who) && h_ask(0, "Reply with the single word: ready", one, a)) printf(", %.0f ms once started", t_first); puts(""); } else printf("Brain did not answer: %s\n", why); brain_cool(); return !(k && *a);
   }
-  puts("flyhigh, built by Hiro DXB\n  do <task>       do it now, for example: flyhigh do open Notes and start a new note\n  brain [name]    show or change the brain: any model you like, see the README\n  doctor          check permissions, voice and brain\n  look [secs]     print the front window the way the brain sees it\n  nickname <name> what you want to call it\n  windows [title] list every open window\n  bench [secs]    time the reading\n  learned         show learned tasks      forget    forget them\n  say <text>      try the voice\nIn the app: say \"voice mode\" or \"hey flyhigh\", or press Control Option Space. Esc stops.");
+  puts("flyhigh, built by Hiro DXB\n  do <task>       do it now, for example: flyhigh do open Notes and start a new note\n  brain [name]    show or change the brain: any model you like, see the README\n  doctor          check permissions, voice and brain\n  look [secs]     print the front window the way the brain sees it\n  nickname <name> what you want to call it\n  windows [title] list every open window\n  bench [secs]    time the reading\n  learned         show learned tasks      forget    forget them\n  say <text>      try the voice\n  voice <name>    another voice: first, kristin, ljspeech, cori, alba\n  ear             fetch the second ear\nIn the app: say \"voice mode\" or \"hey flyhigh\", or press Control Option Space. Esc stops.");
   return 0;
 }

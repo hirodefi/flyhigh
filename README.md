@@ -32,7 +32,7 @@ You need a Mac with macOS 11 or newer, Intel or Apple Silicon. Open Terminal, pa
 
     curl -fsSL --connect-timeout 6 https://raw.githubusercontent.com/hirodefi/flyhigh/main/get.sh | bash
 
-Or simply send this git to your AI/agent and ask it to install - add two permissions (Accessibility and microphone) and you are ready to go in under 10 seconds. If you want her voice too, that's another 77 MB to download.
+Or simply send this git to your AI/agent and ask it to install - add two permissions (Accessibility and microphone) and you are ready to go in under 10 seconds. If you want her voice too, that's another 27 MB to download.
 
 It asks you three things - do you want flyhigh to talk to you in voice or only text in response, what you want to call it, and which AI model it should think with. Then just do this:
 
@@ -42,7 +42,13 @@ It asks you three things - do you want flyhigh to talk to you in voice or only t
 
 That's it.
 
-**Voice is optional.** Do you want flyhigh to talk to you in voice, or only text in response? Pick only text and you skip a 77 MB download. You can still speak or type to her, she just answers on the screen. Changed your mind? Same line as above, but end it with `| bash -s voice`
+**Voice is optional.** Do you want flyhigh to talk to you in voice, or only text in response? Pick only text and you skip a 27 MB download. You can still speak or type to her, she just answers on the screen. Changed your mind? Same line as above, but end it with `| bash -s voice`
+
+**Want her to sound different?** Pick another voice, she uses it from your next conversation on:
+
+    ~/.local/bin/flyhigh voice kristin
+
+There's `kristin` and `ljspeech` (American), `cori` (British), `alba` (Scottish) and `first` for the one she came with. Each is about 16 MB to download.
 
 **She mishears you?** Give her a second ear. It listens to your whole sentence again the moment you pause, takes about a tenth of a second, and everything stays on your Mac. In our test with 48 spoken commands the Mac alone got 28 fully right, with the second ear it was 44. With noise around it went from 8 to 38. Those were computer voices, so your numbers will be different. It's English only, 71 MB to download and around 110 MB more RAM on a call. Same line as above, but end it with `| bash -s ear`
 
@@ -127,4 +133,4 @@ Free for anything noncommercial. Change it, share it, build on it. Just two thin
 
 The second ear is [Peel Listen 1](https://huggingface.co/BananaPeelLabs/peel-listen-1) by Banana Peel Labs (Apache 2.0), also downloaded separately.
 
-The voice is downloaded separately and has its own licenses: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0), [espeak-ng](https://github.com/espeak-ng/espeak-ng) (GPL 3) and a [Piper](https://github.com/rhasspy/piper) voice made from the [Hi-Fi-CAPTAIN](https://ast-astrec.nict.go.jp/en/release/hi-fi-captain/) recordings (CC BY-NC-SA 4.0).
+The voice is downloaded separately and has its own licenses: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0), [espeak-ng](https://github.com/espeak-ng/espeak-ng) (GPL 3) and a [Piper](https://github.com/rhasspy/piper) voice made from the [Hi-Fi-CAPTAIN](https://ast-astrec.nict.go.jp/en/release/hi-fi-captain/) recordings (CC BY-NC-SA 4.0), packed smaller by us. The other voices: Kristin, LJSpeech and Cori are public domain, Alba is CC BY 4.0.

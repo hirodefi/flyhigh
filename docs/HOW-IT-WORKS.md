@@ -8,7 +8,8 @@
 | src/app.m, app.h | The flyhigh window, the ear, which apps are there, habits, resting |
 | src/voice.c | Our own voice: the helper that makes the sound, and the deck that plays, pauses and drops it |
 | brain.sh | Finds an AI tool on this Mac by its name, reads its help, tries it and sets it as the brain. It knows no brands |
-| voice.sh | Fetches the voice files, checked by checksum |
+| voice.sh | Fetches a voice, checked by checksum. It travels packed, one byte for each weight, and `flyhigh unpack` makes it a normal model again, so it is small to send and just as fast to run |
+| tools/pack.py | Packs a voice for sending |
 | ear.sh | Fetches the second ear, checked by checksum |
 | src/mac.h | The few macOS functions we use, declared by hand, so it builds without Apple's toolkit |
 | test/test.c | Checks the core with pretend hands |
@@ -71,6 +72,7 @@ Names of apps come most used first (habits.txt: each use adds 1, and that halves
 While a conversation is open the microphone goes through the echo cancelling of macOS (the one phone calls use), so she does not hear herself: measured, what is left of her voice is more than 50 times smaller. It starts beside the light way and hands back to it, so no word is lost. Bluetooth earphones make no echo and do without. On other speakers her words are kept from the recogniser until somebody is clearly louder. `echo = off` turns it off.
 The second ear (optional, `bash ear.sh`, English only) is `flyhigh words`, a helper like the voice: it starts with a conversation, ends with it and holds about 110 MB. The Mac's own recogniser still wakes her and writes while you talk. After a quarter of a second of quiet the whole sentence goes to the second ear, which knows the names of your apps and answers in 0.1 to 0.2 seconds, inside the pause that is waited anyway. Its words are taken unless the first ear heard figures, an address or the wake phrase, or it lost half the sentence. Longer than 28 seconds, over her own voice, or when it fails, the first ear's words stay. Measured on 12 commands in four computer voices: clean 44 of 48 fully right against 28 with the first ear alone, noisy 38 against 8. `second ear = off` turns it off.
 When the person starts talking the deck pauses in place, and goes on when they have finished. "stop" drops the rest. If the helper fails, the Apple voice says the line.
+"Mm", "hm" and "mhm" have no vowel, so the voice would spell them letter by letter. `sayable` in the core writes them as a sound it knows before they are spoken.
 Short lines ("Yeah?", "Let me check") are made once by `flyhigh lines` and kept in ~/.flyhigh/voice/said, so they play at once. They are said when it is called without a task, when the brain has been thinking for half a second, and then again after pauses of 2, 3.5, 5 seconds and so on. An answer that took a while opens with "found it" or the like, but not when nothing was found. None of these are shown in the window.
 
 ## Memory and speed
