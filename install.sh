@@ -23,7 +23,7 @@ cp "flyhigh-$A" "$APP/Contents/MacOS/flyhigh.new"; chmod 755 "$APP/Contents/MacO
 "$APP/Contents/MacOS/flyhigh" icon "$APP/Contents/Resources/flyhigh.icns" || true; cp "$HERE/brain.sh" "$HERE/voice.sh" "$HERE/ear.sh" "$APP/Contents/Resources/"      # it draws its own icon
 cat > "$APP/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>$ID</string><key>CFBundleName</key><string>flyhigh</string><key>CFBundleDisplayName</key><string>flyhigh</string><key>CFBundleIconFile</key><string>flyhigh</string><key>CFBundleExecutable</key><string>flyhigh</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHumanReadableCopyright</key><string>flyhigh, built by Hiro DXB</string><key>CFBundleShortVersionString</key><string>1.3.0</string><key>LSMinimumSystemVersion</key><string>11.0</string><key>LSUIElement</key><true/><key>NSHighResolutionCapable</key><true/><key>NSMicrophoneUsageDescription</key><string>flyhigh hears the task you speak. While idle it only waits for a wake phrase.</string><key>NSSpeechRecognitionUsageDescription</key><string>flyhigh turns your spoken task into words on this Mac, with the Mac's own speech.</string></dict></plist>
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>$ID</string><key>CFBundleName</key><string>flyhigh</string><key>CFBundleDisplayName</key><string>flyhigh</string><key>CFBundleIconFile</key><string>flyhigh</string><key>CFBundleExecutable</key><string>flyhigh</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHumanReadableCopyright</key><string>flyhigh, built by Hiro DXB</string><key>CFBundleShortVersionString</key><string>1.4.0</string><key>LSMinimumSystemVersion</key><string>11.0</string><key>LSUIElement</key><true/><key>NSHighResolutionCapable</key><true/><key>NSMicrophoneUsageDescription</key><string>flyhigh hears the task you speak. While idle it only waits for a wake phrase.</string><key>NSSpeechRecognitionUsageDescription</key><string>flyhigh turns your spoken task into words on this Mac, with the Mac's own speech.</string></dict></plist>
 P
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
 # Sign with the Mac's own ad-hoc signer unless a fixed local signer is there, so the Accessibility tick survives new builds.
@@ -36,7 +36,8 @@ KC="$HOME/.flyhigh/sign.keychain-db"; if [ -f "$KC" ] && security unlock-keychai
 # Several at once: name them yourself, then say "use fast" or click brain in the window.
 #   fast url = ...     fast key = ...     fast model = ...     brains = local, fast
 # voice = Daniel     an Apple voice instead of our own, or off
-# voice speed = 1.12
+# voice speed = 1.2  or say "talk faster"
+# voice pause = 1    how long she stops at a full stop: 0.5 is half, 2 is double
 # small talk = off   no "yeah?" when called and no "let me check" while thinking
 # send = on          sends messages without asking first; paying, deleting, posting and installing still ask
 # instructions = Use Mail for email. Keep answers short.

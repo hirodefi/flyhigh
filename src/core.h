@@ -62,6 +62,9 @@ extern int (*known_app)(const char *); extern const char *app_names, *recent, *s
 int soundslike(const char *said, const char *name);
 int barge(const char *saying, const char *heard);
 void sayable(const char *s, char *out, size_t n);      // "mm" and "hm" as a sound, not as letters
+#define PACE 1.2      // how fast she talks unless told otherwise; 1 is the pace of the recordings
+int breath(const char *s, int n);      // ms of quiet after these words
+double pace(const char *t, double was);      // "talk faster"
 int second(const char *first, const char *t, char *out, size_t n);      // the second ear: takes its words when they are the better ones
 int hearfix(char *text, size_t, const char *const *names);
 int wake(const char *said);

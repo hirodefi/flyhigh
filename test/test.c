@@ -164,7 +164,12 @@ int main(void) {
     assert(!second("Volume 30", "volume<cap> thirty<.>", b, sizeof b)); assert(!second("open google.com", "open google dot com", b, sizeof b)); assert(second("Close it.", "close it<.>", b, sizeof b));
     assert(!second("hey flyhigh open Notes", "hey flit high open notes", b, sizeof b)); assert(second("hey flyhigh open nodes", "hey fly high open notes", b, sizeof b)); assert(!second("open the budget window on the left", "open", b, sizeof b));
     assert(!second("yes", "<.>", b, sizeof b)); assert(!second("yes", "", b, sizeof b)); assert(!second("flyhigh shut down", "flee high shot town", b, sizeof b)); assert(!second("a", "<cap", b, sizeof b)); char c[5]; second("abc", "abcdefghij", c, sizeof c); assert(strlen(c) == 4); }
-  { char b[200]; const char *t[][2] = {{"Mm, yeah?", "Hmm, yeah?"}, {"hm okay", "hmm okay"}, {"Hmmmm...", "Hmm..."}, {"Mm-hmm, sure", "Uh-huh, sure"}, {"mhm", "uh-huh"}, {"it is 5 mm wide", "it is 5 millimetres wide"}, {"5mm", "5mm"}, {"HM and I'm him", "HM and I'm him"}, {"Shh.", "Shush."}, {"hammer home, mum", "hammer home, mum"}, {"", ""}};
-    for (int i = 0; i < 11; i++) { sayable(t[i][0], b, sizeof b); if (strcmp(b, t[i][1])) { printf("%s -> %s\n", t[i][0], b); assert(0); } } char c[20]; sayable("mm mm mm mm mm mm mm mm", c, sizeof c); assert(strlen(c) < 20); }
+  { char b[200]; const char *t[][2] = {{"Mm, yeah?", "Hmm, yeah?"}, {"hm okay", "hmm okay"}, {"Hmmmm...", "Hmm..."}, {"Mm-hmm, sure", "Uh-huh, sure"}, {"mhm", "uh-huh"}, {"it is 5 mm wide", "it is 5 millimetres wide"}, {"5mm", "5mm"}, {"HM and I'm him", "HM and I'm him"}, {"Shh.", "Shush."}, {"hammer home, mum", "hammer home, mum"}, {"", ""}, {"Ask Dr. Smith. Now", "Ask Dr Smith. Now"}};
+    for (int i = 0; i < 12; i++) { sayable(t[i][0], b, sizeof b); if (strcmp(b, t[i][1])) { printf("%s -> %s\n", t[i][0], b); assert(0); } } char c[20]; sayable("mm mm mm mm mm mm mm mm", c, sizeof c); assert(strlen(c) < 20); }
+  // pauses and pace
+  { const char *a = "Dr. Smith is here. Next"; assert(clause(a, 1) == 18 && breath(a, 18) == 400); a = "Meet me at 4 p.m. on Friday. Ok"; assert(clause(a, 1) == 28); a = "It ends at 4 p.m. Then we go."; assert(clause(a, 1) == 17); assert(breath("Really?", 7) == 450 && breath("well, ", 6) == 170 && breath("word", 4) == 0 && breath("", 0) == 0);
+    #define NEAR(x, y) assert((x) - (y) < .001 && (y) - (x) < .001)
+    NEAR(pace("Talk faster", 1.2), 1.3); NEAR(pace("can you please speak a bit slower?", 1.2), 1.1); NEAR(pace("talk much faster", 1.6), 1.7); NEAR(pace("talk normally", 1.5), 1.2); NEAR(pace("speak faster please", 1.2), 1.3);
+    assert(!pace("talk to Sam", 1.2) && !pace("make the video faster", 1.2) && !pace("talk faster to Sam", 1.2) && !pace("", 1.2)); }
   puts("all core checks passed");
 }

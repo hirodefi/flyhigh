@@ -102,7 +102,8 @@ They report an empty AXVisibleRows, which must be ignored, and squash everything
 | `memory = off` | Keeps no facts or conversations |
 | `early = off` | Does not think ahead |
 | `mic = system` | Use the microphone macOS has chosen. Without it the Mac's own is used, also with earphones in |
-| `voice speed`, `voice pitch`, `voice volume` | 1.12 (1 is normal pace), 0.96 (Apple voices only) and 0.8 unless changed |
+| `voice speed`, `voice pitch`, `voice volume` | 1.2 (1 is the pace of the recordings), 0.96 (Apple voices only) and 0.8 unless changed. "talk faster" and `flyhigh pace` change the first |
+| `voice pause` | 1. The quiet after a full stop is 400 ms, a question 450, a comma that ends a piece 170, all shorter when she talks faster. This multiplies them |
 | `ear = off` | No wake phrase, microphone closed while idle |
 | `gate = off` | Send all sound to the recogniser, if quiet speech is missed |
 | `stats = off` | Start with the CPU row hidden |

@@ -619,10 +619,14 @@ void habit_add(char *all, size_t n, const char *name, long now) {
 }
 
 // ---- speaking. A sentence at a time; a long first one stops at a comma, so the voice starts sooner
+static int shortened(const char *s, int i) {      // the dot of "Dr." or "J. Smith" is no end; of "4 p.m." only when something new begins
+  static const char *const w[] = {"mr", "mrs", "ms", "dr", "prof", "st", "vs", "e.g", "i.e", "approx", 0}; int b = i; while (b && !isspace((unsigned char)s[b - 1])) b--; char t[12]; int l = i - b; if (s[i] != '.' || l < 1 || l > 10) return 0;
+  memcpy(t, s + b, l); t[l] = 0; if (oneof(t, w)) return 1; if (l == 1) return isupper((unsigned char)*t) && *t != 'I'; const char *n = s + i + 1; while (isspace((unsigned char)*n)) n++; return l > 2 && t[l - 2] == '.' && islower((unsigned char)*n);
+}
 int clause(const char *s, int first) {
   int i = 0, words = 0; for (; s[i]; i++) {
     if (isalnum((unsigned char)s[i])) words = 1; if (!words || (s[i + 1] && !isspace((unsigned char)s[i + 1]))) continue;
-    if (strchr(".!?", s[i]) && i >= 6) return i + 1; if (first && i >= 24 && strchr(",;:", s[i]) && strlen(s + i) > 20) return i + 1; if (i >= 220 && isspace((unsigned char)s[i + 1])) return i + 1;
+    if (shortened(s, i)) continue; if (strchr(".!?", s[i]) && i >= 6) return i + 1; if (first && i >= 24 && strchr(",;:", s[i]) && strlen(s + i) > 20) return i + 1; if (i >= 220 && isspace((unsigned char)s[i + 1])) return i + 1;
   }
   return words ? i : 0;
 }
@@ -675,5 +679,21 @@ void sayable(const char *s, char *o, size_t n) {
     w[l < sizeof w ? l : sizeof w - 1] = 0; const char *t = 0; const char *b = p; while (b > s && b[-1] == ' ') b--; int unit = b > s && isdigit((unsigned char)b[-1]);      /* 5 mm */
     if (m && m + h + dash == l && l > 1 && up < 2 && !unit && *e != '\'') t = dash || (w[0] == 'm' && h) ? "uh-huh" : "hmm"; else if (unit && !strcmp(w, "mm")) t = "millimetres"; else if (h > 1 && l == h + 1 && w[0] == 's' && up < 2) t = "shush";
     if (t) { k += snprintf(o + k, n - k, "%s", t); if (up) o[k - strlen(t)] = toupper((unsigned char)*t); } else while (p < e && k + 1 < n) o[k++] = *p++; p = e; o[k] = 0;
+    static const char *const dot[] = {"mr", "mrs", "ms", "dr", "prof", "vs", 0}; if (*p == '.' && p[1] == ' ' && oneof(w, dot)) p++;      /* no breath inside "Dr. Smith" */
   }
+}
+
+// How long to be quiet after these words, in ms: a comma is a breath, a full stop is a stop
+int breath(const char *s, int n) {
+  while (n && (isspace((unsigned char)s[n - 1]) || strchr("\"')", s[n - 1]))) n--; if (!n) return 0;
+  switch (s[n - 1]) { case '.': case '!': return 400; case '?': return 450; case ':': case ';': return 260; case ',': return 170; } return 0;
+}
+// "talk faster", "speak a bit slower", "talk normally": the new pace, or 0 when it is about something else
+double pace(const char *t, double was) {
+  char b[80]; size_t k = 0; for (; *t && k + 1 < sizeof b; t++) if (isalpha((unsigned char)*t) || (*t == ' ' && k && b[k - 1] != ' ')) b[k++] = tolower((unsigned char)*t); while (k && b[k - 1] == ' ') k--; b[k] = 0; if (*t) return 0;
+  const char *p = b; static const char *const lead[] = {"please ", "can you ", "could you ", "please ", 0}; for (int i = 0; lead[i]; i++) if (!strncmp(p, lead[i], strlen(lead[i]))) p += strlen(lead[i]);
+  if (!strncmp(p, "speak ", 6)) p += 6; else if (!strncmp(p, "talk ", 5)) p += 5; else return 0;
+  char *e = strstr(p, " please"); if (e && !e[7]) *e = 0; double by = .1; if (!strncmp(p, "a bit ", 6)) p += 6; else if (!strncmp(p, "a little ", 9)) p += 9; else if (!strncmp(p, "much ", 5)) { p += 5; by = .25; }
+  static const char *const up[] = {"faster", "quicker", 0}, *const down[] = {"slower", "more slowly", 0}, *const same[] = {"normally", "at normal speed", "at your normal speed", "at a normal pace", 0}; double v = oneof(p, up) ? was + by : oneof(p, down) ? was - by : oneof(p, same) ? PACE : 0;
+  return !v ? 0 : v < .8 ? .8 : v > 1.7 ? 1.7 : v;
 }

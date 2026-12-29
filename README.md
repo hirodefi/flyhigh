@@ -46,6 +46,8 @@ That's it.
 
 **Want to switch her voice?** Run `~/.local/bin/flyhigh voice kristin` in Terminal - you can pick `kristin`, `ljspeech`, `cori`, `alba`, or `first` to go back to the one she came with.
 
+**Too slow or too fast?** Just tell her "talk faster" or "talk slower", or run `~/.local/bin/flyhigh pace 1.3`.
+
 **She mishears you?** Give her a second ear. It listens to your whole sentence again the moment you pause, takes about a tenth of a second, and everything stays on your Mac. In our test with 48 spoken commands the Mac alone got 28 fully right, with the second ear it was 44. With noise around it went from 8 to 38. Those were computer voices, so your numbers will be different. It's English only, 71 MB to download and around 110 MB more RAM on a call. Same line as above, but end it with `| bash -s ear`
 
 Something not working? Run `~/.local/bin/flyhigh doctor` and it tells you what's wrong.

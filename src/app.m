@@ -88,18 +88,18 @@ static void speak(const char *s) {          // main thread. An empty line only g
   char v[80]; conf("voice", v, sizeof v); if (!strcasecmp(v, "off")) return; BOOL more = own ? deck_busy() : syn.speaking;
   if ((!*v || !strcasecmp(v, "own")) && deck_open(deckheard)) {
     own = YES; if (!*s) return; NSString *t = @(s); if (!t.length) return; t = aloud(t); if (t.length > 300) t = [[t substringToIndex:300] stringByAppendingString:@". The rest is on the screen."];
-    if (deck_say(t.UTF8String, setting("voice speed", 1.12), setting("voice volume", .8))) { last = t; if (!saying || !more) { saying = [NSMutableString new]; said0 = now(); saidfirst = 0; } [saying appendFormat:@" %@", t]; if (!pausedAt) talking = YES; overlap = YES; return; }
+    if (deck_say(t.UTF8String, setting("voice speed", PACE), setting("voice volume", .8))) { last = t; if (!saying || !more) { saying = [NSMutableString new]; said0 = now(); saidfirst = 0; } [saying appendFormat:@" %@", t]; if (!pausedAt) talking = YES; overlap = YES; return; }
   }
   own = NO; if (!strcasecmp(v, "own")) *v = 0;
   if (!syn) { syn = [lazy(@"AVSpeechSynthesizer") new]; vox = [Voice new]; syn.delegate = vox; } if (!who || !*s) who = bestvoice(v) ?: bestvoice("");
   NSString *t = @(s); if (!t.length) t = @" "; if (t.length > 300) t = [[t substringToIndex:300] stringByAppendingString:@". The rest is on the screen."];
-  AVSpeechUtterance *u = [[lazy(@"AVSpeechUtterance") alloc] initWithString:t]; u.voice = who; u.rate = .42 * setting("voice speed", 1.12); u.pitchMultiplier = setting("voice pitch", .96); u.volume = *s ? setting("voice volume", .8) : 0; u.preUtteranceDelay = u.postUtteranceDelay = 0;
+  AVSpeechUtterance *u = [[lazy(@"AVSpeechUtterance") alloc] initWithString:t]; u.voice = who; u.rate = .42 * setting("voice speed", PACE); u.pitchMultiplier = setting("voice pitch", .96); u.volume = *s ? setting("voice volume", .8) : 0; u.preUtteranceDelay = u.postUtteranceDelay = 0;
   if (*s) { if (!saying || !syn.speaking) saying = [NSMutableString new]; [saying appendFormat:@" %@", t]; said0 = now(); saidfirst = 0; if (!pausedAt) talking = YES; overlap = YES; } [syn speakUtterance:u];      // more to say waits its turn
 }
 // A short line at once, while there is nothing else to say. Off with "small talk = off"
 static BOOL chat(int kind) {
   char v[80]; conf("voice", v, sizeof v); if ((*v && strcasecmp(v, "own")) || confis("small talk", "off") || talking || pausedAt) return NO;
-  const char *w = deck_clip(kind, setting("voice speed", 1.12), setting("voice volume", .8), deckheard); if (!w) return NO;
+  const char *w = deck_clip(kind, setting("voice speed", PACE), setting("voice volume", .8), deckheard); if (!w) return NO;
   own = YES; saying = [NSMutableString stringWithFormat:@" %s", w]; said0 = now(); saidfirst = said0; talking = overlap = YES; return YES;
 }
 double say_wait(const char *s) { @autoreleasepool { speak(s); double end = now() + 20000; while (talking && now() < end) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.02]]; return saidfirst ? saidfirst - said0 : -1; } }

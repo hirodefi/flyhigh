@@ -6,7 +6,10 @@
 #include <AudioToolbox/AudioToolbox.h>
 #include <dlfcn.h>
 #include <dispatch/dispatch.h>
+#include <ctype.h>
+#include <dirent.h>
 #include <fcntl.h>
+#include <math.h>
 #include <mach-o/dyld.h>
 #include <poll.h>
 #include <pthread.h>
@@ -46,12 +49,14 @@ static int load(void) {
   return 0;
 }
 int voice_kid(void) {
-  int bad = load(); if (bad) return bad; void *t = engine; signal(SIGUSR1, onskip); signal(SIGPIPE, SIG_DFL);
+  int bad = load(); if (bad) return bad; void *t = engine; signal(SIGUSR1, onskip); signal(SIGPIPE, SIG_DFL); char pc[16]; conf("voice pause", pc, sizeof pc); double pause = *pc ? atof(pc) : 1; if (!(pause >= 0 && pause <= 5)) pause = 1;
   char l[2000]; while (fgets(l, sizeof l, stdin)) {
-    skip = 0; char *e, say[2400]; int id = strtol(l, &e, 10); float speed = strtof(e, &e); int first = 1; e[strcspn(e, "\n")] = 0; sayable(e, say, sizeof say); e = say;
+    skip = 0; char *e, say[2400]; int id = strtol(l, &e, 10); float speed = strtof(e, &e); int first = 1, rest = 0; e[strcspn(e, "\n")] = 0; sayable(e, say, sizeof say); e = say;
     for (int k; !skip && (k = clause(e, first)); e += k, first = 0) {
       char c[2000]; memcpy(c, e, k); c[k] = 0; const Sound *a = make(t, c, 0, speed); if (!a) continue;
-      Head hd = {id, a->n, a->rate}; int ok = a->n <= 0 || (put(&hd, sizeof hd) && put(a->p, a->n * sizeof(float))); done(a); if (!ok) return 0;
+      int b = 0, z = a->n, edge = a->rate / 50; while (b < z && fabsf(a->p[b]) < .008f) b++; while (z > b && fabsf(a->p[z - 1]) < .008f) z--; b = b > edge ? b - edge : 0; z = z + edge < a->n ? z + edge : a->n;      // its own silence goes, ours comes: the same after every full stop
+      int q = rest * (a->rate / 1000.) / speed; rest = breath(e, k) * pause; Head hd = {id, q + z - b, a->rate}; static const float none[4096]; int ok = z <= b || put(&hd, sizeof hd); for (int m; ok && z > b && q; q -= m) { m = q < 4096 ? q : 4096; ok = put(none, m * sizeof(float)); }
+      ok = ok && (z <= b || put(a->p + b, (z - b) * sizeof(float))); done(a); if (!ok) return 0;
     }
     Head end = {id, 0, 0}; if (!put(&end, sizeof end)) return 0;
   }
@@ -106,6 +111,7 @@ int clip_make(float speed) {       // "flyhigh lines": makes what is missing
     const Sound *a = make(engine, LINES[k][i], 0, speed); if (!a || a->n <= 0) continue; int16_t *v = malloc(a->n * 2); for (int x = 0; x < a->n; x++) { float y = a->p[x]; v[x] = (y > 1 ? 1 : y < -1 ? -1 : y) * 32767; }
     snprintf(g, sizeof g, "%s.new", f); FILE *o = fopen(g, "w"); if (o) { int32_t r = a->rate; int ok = fwrite(&r, 4, 1, o) == 1 && fwrite(v, 2, a->n, o) == (size_t)a->n; ok &= !fclose(o); if (ok && !rename(g, f)) { made++; printf("%.1f s  %s\n", (double)a->n / a->rate, LINES[k][i]); } } free(v); done(a);
   }
+  char end[16]; snprintf(end, sizeof end, "-%d", (int)(speed * 100 + .5)); DIR *d = opendir(path("voice/said")); for (struct dirent *x; d && (x = readdir(d));) { size_t l = strlen(x->d_name), m = strlen(end); if (*x->d_name != '.' && (l < m || strcmp(x->d_name + l - m, end))) { snprintf(g, sizeof g, "voice/said/%s", x->d_name); unlink(path(g)); } } if (d) closedir(d);      // those of another pace
   printf("%d lines made\n", made); fflush(stdout); _exit(0);
 }
 
@@ -143,7 +149,7 @@ int deck_open(void (*t)(int)) {
   pthread_mutex_lock(&lk); kid = p; to = up; pthread_mutex_unlock(&lk); Line *l = malloc(sizeof *l); *l = (Line){down, p}; pthread_t th; pthread_create(&th, 0, reader, l); pthread_detach(th); return 1;
 }
 int deck_say(const char *s, float speed, float volume) {
-  char l[2000]; int n = snprintf(l, sizeof l, "%d %.2f %s", id + 1, speed, s); if (n > (int)sizeof l - 2) n = sizeof l - 2; for (int i = 0; i < n; i++) if (l[i] == '\n' || l[i] == '\r') l[i] = ' '; l[n++] = '\n';
+  char l[2000]; int n = snprintf(l, sizeof l, "%d %.2f ", id + 1, speed); for (; *s && n < (int)sizeof l - 4; s++) if (*s != '\n' && *s != '\r') l[n++] = *s; else { if (isalnum((unsigned char)l[n - 1])) l[n++] = '.'; l[n++] = ' '; } l[n++] = '\n';      // a new line is a stop too
   pthread_mutex_lock(&lk); loudness = volume; id++; int ok = to >= 0 && write(to, l, n) == n; if (!ok) id--; pthread_mutex_unlock(&lk); return ok;
 }
 int deck_busy(void) { return atomic_load(&waiting) > 0 || (id >= live && atomic_load(&finished) < id); }
