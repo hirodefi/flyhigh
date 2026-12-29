@@ -61,6 +61,7 @@ extern int (*known_window)(const char *);   // how well an open window fits, 0 t
 extern int (*known_app)(const char *); extern const char *app_names, *recent, *self_now, *memory, *standing;
 int soundslike(const char *said, const char *name);
 int barge(const char *saying, const char *heard);
+int second(const char *first, const char *t, char *out, size_t n);      // the second ear: takes its words when they are the better ones
 int hearfix(char *text, size_t, const char *const *names);
 int wake(const char *said);
 int wake_end(const char *said);

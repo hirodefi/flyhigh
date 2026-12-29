@@ -569,6 +569,7 @@ int main(int n, char **v) {
   if (!strcmp(c, "bench")) { if (n > 2) sleep(atoi(v[2])); double b = 1e9, a = now(); for (int i = 0; i < 10; i++) { double t = now(); h_look(0, &s); t = now() - t; if (t < b) b = t; } a = (now() - a) / 10; size_t k = render(&s, o, sizeof o); printf("%s: %d controls read as %zu bytes, best %.1f ms, average %.1f ms, peak memory %ld KB\n", s.app, s.n, k, b, a, rss()); return 0; }
   if (!strcmp(c, "brain")) { char b[40]; if (n > 2 && (n > 3 || !brain_ok(v[2]) || !brain_set(v[2]))) { char me[1024], in[2048]; uint32_t k = sizeof me; if (_NSGetExecutablePath(me, &k) || !realpath(me, in) || !strstr(in, "/MacOS/")) { puts("Run this from the installed app: ~/.local/bin/flyhigh brain NAME"); return 1; } strcpy(strstr(in, "/MacOS/"), "/Resources/brain.sh"); execl("/bin/bash", "bash", in, t, (char *)0); return 1; } /* not set up yet: look for it on this Mac */ brain_name(b, sizeof b); printf("Brain: %s\n", b); return 0; }
   if (!strcmp(c, "voice")) return voice_kid();
+  if (!strcmp(c, "words")) return words_kid();
   if (!strcmp(c, "about")) { printf("flyhigh, your colleague on the Mac. Built by Hiro DXB, https://x.com/HiroDXB\nFree for noncommercial use, see LICENSE.\n"); if (*nick) printf("You call it %s.\n", nick); return 0; }
   if (!strcmp(c, "nickname") && *t) { char q[60]; snprintf(q, sizeof q, "I'll call you %.40s", t); known(q, o, sizeof o); puts(o); return 0; }
   if (!strcmp(c, "icon") && n > 2) return icon_write(v[2]);

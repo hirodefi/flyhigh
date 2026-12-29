@@ -1,7 +1,7 @@
 #!/bin/bash
 # Fetches flyhigh's own voice into ~/.flyhigh/voice (about 77 MB to download, 100 MB on disk). Run: bash voice.sh      Remove: bash voice.sh remove
 # Checked by checksum. Pass a folder that already holds the two downloads to use those: bash voice.sh /that/folder
-set -e; V="$HOME/.flyhigh/voice"; [ "$1" = remove ] && { rm -rf "$V"; echo "Removed. The Apple voice is used."; exit 0; }
+set -e; V="$HOME/.flyhigh/voice"; [ "$1" = remove ] && { [ ! -d "$HOME/.flyhigh/ear" ] || mv -f "$V"/lib*.dylib "$HOME/.flyhigh/ear/" 2>/dev/null || true; rm -rf "$V"; echo "Removed. The Apple voice is used."; exit 0; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; R=https://github.com/k2-fsa/sherpa-onnx/releases/download
 case "$(uname -m)" in x86_64) A=x64; S=0f88371565a06372889c76266e253abd1b415fcc6f98232cabd968933efb0711;; *) A=arm64; S=ae77050cdae565496059d96f5ab33d77b397a0864282a4e4a26e3b3b3effb948;; esac
 E=sherpa-onnx-v1.13.8-osx-$A-shared-lib; M=vits-piper-en_US-hfc_female-medium

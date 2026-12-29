@@ -121,6 +121,7 @@ enum { RATE = 16000 };                      // the last second is kept, so the f
 @implementation Fly {
   Panel *win, *dot; BOOL open; NSTextField *field, *stats; NSButton *eye, *brainb; NSMutableArray<Card *> *cards; NSTimer *tick; double hideAt, statAt; uint32_t cpu[2]; BOOL statOn;
   AudioQueueRef eng; AudioUnit can; dispatch_queue_t cq, q2; BOOL bare; volatile double cleanAt; float part[1600]; int pn_; SFSpeechRecognizer *rec; SFSpeechAudioBufferRecognitionRequest *req; SFSpeechRecognitionTask *job; float ring[RATE]; int rn, rp; pthread_mutex_t mu;
+  float said[RATE * 28]; int sn; double checkedAt; BOOL two, checking; NSString *raw;      // the sentence so far, for the second ear
   double questionAt, earlyAt; BOOL filled; int job_no, mused; NSString *asked; double patience, loudAt, heardAt, typedAt; float hum, peak, echo; int over; BOOL trace, mixed; int loud, gen; BOOL waking; NSString *heard; volatile int queued; volatile int epoch; dispatch_queue_t q; BOOL gate, used; double busyAt, bornAt, openedAt; volatile double alive, soundful; double again_in; BOOL ownmic, ownbad; NSTimer *care;
 }
 static const double W = 360, GAP = 16, PAD = 8, DOT = 56;      // only the icon shows, at the bottom left. A click on it opens and closes the rest
@@ -172,7 +173,8 @@ static const double W = 360, GAP = 16, PAD = 8, DOT = 56;      // only the icon 
   if (CGEventSourceKeyState(1, 53)) { if (queued) { halt = 1; epoch++; } quiet(); if (state == BOX) { [self leave]; [self card:@"Voice mode closed" kind:STEP]; } hideAt = t + 1500; }
   if (pausedAt && !heard.length && !typedAt && t - pausedAt > 1500) goon();      // it was only a noise
   if (state == BOX) {
-    if (heard.length && !talking && !pausedAt && !queued && !typedAt && !asking && heardAt != earlyAt && patience > 700 && t - heardAt > 400) { earlyAt = heardAt; char b[1000]; if (spoken_kind(heard.UTF8String, b, sizeof b) == SAID_TASK && !confis("early", "off")) { NSString *e = @(b + wake(b)); if (e.length > 5) dispatch_async(dispatch_get_global_queue(0, 0), ^{ brain_early(e.UTF8String); }); } }
+    if (two && heard.length && !talking && !typedAt && !asking && heardAt != checkedAt && patience > 500 && t - heardAt > 250) [self check];
+    if (heard.length && !talking && !pausedAt && !queued && !typedAt && !asking && heardAt != earlyAt && patience > 700 && t - heardAt > (two && (checking || heardAt != checkedAt) ? 800 : 400)) { earlyAt = heardAt; char b[1000]; if (spoken_kind(heard.UTF8String, b, sizeof b) == SAID_TASK && !confis("early", "off")) { NSString *e = @(b + wake(b)); if (e.length > 5) dispatch_async(dispatch_get_global_queue(0, 0), ^{ brain_early(e.UTF8String); }); } }
     if (heard.length && !talking && t - heardAt > patience) [self finish]; else if (!heard.length && typedAt && t - typedAt > 5000) [self finish];
     return;
   }
@@ -184,7 +186,7 @@ static const double W = 360, GAP = 16, PAD = 8, DOT = 56;      // only the icon 
 // ---- what was said or typed, once it ends
 - (void)finish { [self take]; if (!pausedAt) return; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ if (!self->heard.length) goon(); }); }
 - (void)take {
-  NSString *s = field.stringValue; heard = @""; typedAt = 0; field.stringValue = @""; [self cut]; if (!s.length) return;
+  NSString *s = field.stringValue; heard = raw = @""; checking = NO; typedAt = 0; field.stringValue = @""; [self cut]; if (!s.length) return;
   char t[1000]; int k = spoken_kind(s.UTF8String, t, sizeof t);
   if (k == SAID_OFF) { [self off]; return; }
   if (asking) { if (k == SAID_YES || k == SAID_GO) answer = 1; else if (k == SAID_NO || k == SAID_STOP) answer = 2; return; }
@@ -204,7 +206,7 @@ static const double W = 360, GAP = 16, PAD = 8, DOT = 56;      // only the icon 
 }
 
 // ---- the ear
-- (void)cut { gen++; pthread_mutex_lock(&mu); SFSpeechAudioBufferRecognitionRequest *r = req; req = nil; rn = 0; loud = 0; pthread_mutex_unlock(&mu); [r endAudio]; [job cancel]; job = nil; }
+- (void)cut { gen++; pthread_mutex_lock(&mu); SFSpeechAudioBufferRecognitionRequest *r = req; req = nil; rn = sn = 0; loud = 0; pthread_mutex_unlock(&mu); [r endAudio]; [job cancel]; job = nil; }
 - (void)afresh { if (!heard.length && req) [self cut]; }      // it has finished speaking: an answer in its own words must not be taken for its echo
 - (void)deaf { [self cut]; if (eng) { AudioQueueRef e = eng; eng = 0; AudioQueueDispose(e, true); } }
 static AVAudioPCMBuffer *pcm(const float *p, int n) { static AVAudioFormat *f; if (!f) f = [[lazy(@"AVAudioFormat") alloc] initWithCommonFormat:AVAudioPCMFormatFloat32 sampleRate:RATE channels:1 interleaved:NO]; AVAudioPCMBuffer *b = [[lazy(@"AVAudioPCMBuffer") alloc] initWithPCMFormat:f frameCapacity:n]; b.frameLength = n; memcpy(b.floatChannelData[0], p, n * sizeof *p); return b; }
@@ -233,24 +235,38 @@ static OSStatus silent(void *u, AudioUnitRenderActionFlags *f, const AudioTimeSt
   BOOL on = !gate || e > fmaxf(.0015f, hum * 1.8f); hum += (e < hum ? .2f : .004f) * (e - hum); double t = now(); if (on) { loudAt = t; loud++; } else loud = 0; peak = fmaxf(peak, e);
   if (!talking) { echo = 0; over = 0; } else { over = echo > 0 && saidfirst && t - saidfirst > 700 && e > fmaxf(.01f, now() - cleanAt < 500 ? hum * 5 : echo * 2.2f) ? over + 1 : 0; if (!over) echo = fmaxf(e, echo * .99f); if (over == 2) MAIN(hush();) }      // much louder than its own voice: somebody is talking
   static float hush0[RATE]; BOOL deafnow = talking && bare && now() - cleanAt > 500 && over < 2 && n <= RATE;      // speakers and no cancelling: her own words are kept from the recogniser, until somebody is clearly louder
-  if (req) { [req appendAudioPCMBuffer:pcm(deafnow ? hush0 : p, n)]; if (state == WAKE && t - loudAt > 1200 && !waking) { waking = YES; int g = gen; MAIN(waking = NO; if (g == gen && state == WAKE) [self rest];) } }
+  if (req) { [req appendAudioPCMBuffer:pcm(deafnow ? hush0 : p, n)]; [self keep:deafnow ? hush0 : p count:n]; if (state == WAKE && t - loudAt > 1200 && !waking) { waking = YES; int g = gen; MAIN(waking = NO; if (g == gen && state == WAKE) [self rest];) } }
   else { for (int i = 0; i < n; i++) { ring[rp] = p[i]; rp = (rp + 1) % RATE; } rn = MIN(rn + n, RATE); if (loud >= 2 && !waking) { waking = YES; MAIN(waking = NO; [self begin];) } }
   pthread_mutex_unlock(&mu);
 }
 static void heardsome(void *u, AudioQueueRef q, AudioQueueBufferRef b, const AudioTimeStamp *t, UInt32 k, const AudioStreamPacketDescription *d) { @autoreleasepool { Fly *f = (__bridge Fly *)u; if (now() - f->cleanAt < 500) f->alive = f->soundful = now(); else [f sound:b->mAudioData count:b->mAudioDataByteSize / sizeof(float)]; AudioQueueEnqueueBuffer(q, b, 0, 0); } }
+static BOOL twoears(void) { return !confis("second ear", "off") && !confis("ear", "off") && [NSLocale.currentLocale.localeIdentifier hasPrefix:@"en"] && words_there(); }
+- (void)keep:(const float *)p count:(int)n { if (!two) return; if (sn + n > RATE * 28) sn = RATE * 28; else { memcpy(said + sn, p, n * sizeof *p); sn += n; } }      // under the lock. Full: too long for it, the first ear has it all
 - (void)rest { pthread_mutex_lock(&mu); SFSpeechAudioBufferRecognitionRequest *r = req; req = nil; pthread_mutex_unlock(&mu); [r endAudio]; }     // quiet again: let it finish the last words, then nothing runs
 - (void)begin {
   if (!eng || req || state == ASLEEP) return; [job cancel]; job = nil; int g = ++gen; mixed = overlap = talking;
   SFSpeechAudioBufferRecognitionRequest *r = [lazy(@"SFSpeechAudioBufferRecognitionRequest") new]; r.shouldReportPartialResults = YES; if (rec.supportsOnDeviceRecognition) r.requiresOnDeviceRecognition = YES; r.contextualStrings = @[*nick ? [NSString stringWithFormat:@"hey %s", nick] : @"hey flyhigh", @"voice mode", @"flyhigh", @"hey flyhigh", @"end voice mode", @"bye flyhigh", @"VS Code"]; { static NSArray *more; if (!more) { NSMutableArray *m = [NSMutableArray new]; for (const char **h = heardnames(); *h && m.count < 90; h++) [m addObject:@(*h)]; more = m; } r.contextualStrings = [r.contextualStrings arrayByAddingObjectsFromArray:more]; }
   job = [rec recognitionTaskWithRequest:r resultHandler:^(SFSpeechRecognitionResult *res, NSError *err) { NSString *s = res.bestTranscription.formattedString; if (self->trace) logline("trace: %s \"%s\" %s", res.isFinal ? "final" : "heard", s.UTF8String ?: "", err.localizedDescription.UTF8String ?: ""); BOOL end = res.isFinal || err; MAIN(if (g == self->gen) [self got:s end:end];) }];
-  pthread_mutex_lock(&mu); if (rn) { int st = (rp - rn + RATE) % RATE, one = MIN(rn, RATE - st); [r appendAudioPCMBuffer:pcm(ring + st, one)]; if (rn > one) [r appendAudioPCMBuffer:pcm(ring, rn - one)]; } rn = 0; req = r; if (trace) logline("trace: sound, level %.4f over %.4f, listening", peak, hum); peak = 0; pthread_mutex_unlock(&mu);
+  pthread_mutex_lock(&mu); sn = 0; if (rn) { int st = (rp - rn + RATE) % RATE, one = MIN(rn, RATE - st); [r appendAudioPCMBuffer:pcm(ring + st, one)]; [self keep:ring + st count:one]; if (rn > one) { [r appendAudioPCMBuffer:pcm(ring, rn - one)]; [self keep:ring count:rn - one]; } } rn = 0; req = r; if (trace) logline("trace: sound, level %.4f over %.4f, listening", peak, hum); peak = 0; pthread_mutex_unlock(&mu);
+}
+// What was heard becomes the sentence, and sets how long to wait for more: a whole command runs soon, an unfinished sentence gets time
+- (BOOL)take_in:(NSString *)s {
+  const char *u = s.UTF8String; char fx[1000], pl[2000]; snprintf(fx, sizeof fx, "%s", shutoff(u) ? "shut down" : u + wake(u)); hearfix(fx, sizeof fx, heardnames()); NSString *r = @(fx) ?: @""; if (!r.length || [r isEqual:heard]) return NO;
+  heard = r; patience = instant(fx, pl, sizeof pl) || spoken_kind(fx, pl, sizeof pl) ? 1000 : lookup(fx) ? 1500 : 2200; if (fact(fx) || sum(fx, pl, sizeof pl)) patience = 600; if (stops(fx, talking || pausedAt)) patience = 450; field.stringValue = r; return YES;
+}
+// A short pause: the second ear hears the sentence again. It answers within the pause, and more words in the meantime make its answer old
+- (void)check {
+  checkedAt = heardAt; if (mixed || !raw.length) return; pthread_mutex_lock(&mu); int n = sn; float *p = n >= RATE / 2 && n < RATE * 28 ? calloc(MAX(n, RATE), sizeof *p) : 0; if (p) memcpy(p, said, n * sizeof *p); pthread_mutex_unlock(&mu); if (!p) return;
+  static NSString *names; if (!names) { NSMutableString *m = [NSMutableString stringWithString:@"fly high :3.0/hey fly high :3.0"]; int k = 0; for (const char **h = heardnames(); *h && k < 40; h++) { const char *c = *h; while (isalpha((unsigned char)*c) || *c == ' ') c++; if (!*c && strlen(*h) > 3) { [m appendFormat:@"/%@", @(*h).lowercaseString]; k++; } } names = m; }
+  checking = YES; double at = heardAt, a = now(); NSString *first = raw; words_ask(p, MAX(n, RATE), names.UTF8String, ^(const char *t) { char b[1000]; int ok = second(first.UTF8String, t, b, sizeof b); double ms = now() - a; NSString *s = ok ? @(b) : nil;
+    MAIN(self->checking = NO; if (self->trace) logline("trace: second ear, %.0f ms: %s", ms, s.UTF8String ?: "(the first is kept)"); if (s && state == BOX && at == self->heardAt && self->heard.length && !self->typedAt) [self take_in:s];) }); free(p);
 }
 - (void)got:(NSString *)s end:(BOOL)end {
   if (overlap) mixed = YES;
   if (mixed && state == BOX && s.length) { int b = barge(saying.UTF8String ?: "", s.UTF8String); if (b < 0) s = @""; else { s = @(s.UTF8String + b); hush(); } }
   if (talking) { if (end) { gen++; job = nil; [self rest]; } return; }
   if (state == WAKE && s.length) { int w = wake(s.UTF8String); if (w || wake_end(s.UTF8String)) { logline("voice: woke"); if (!w) { [self cut]; [self listen]; return; } [self listen]; [self greet]; } }
-  if (state == BOX && s.length && !(typedAt && now() - typedAt < 5000)) { const char *u = s.UTF8String; char fx[1000]; snprintf(fx, sizeof fx, "%s", shutoff(u) ? "shut down" : u + wake(u)); hearfix(fx, sizeof fx, heardnames()); NSString *r = @(fx) ?: @""; if (r.length && ![r isEqual:heard]) { heard = r; heardAt = now(); char pl[2000]; patience = instant(fx, pl, sizeof pl) || spoken_kind(fx, pl, sizeof pl) ? 1000 : lookup(fx) ? 1500 : 2200; if (fact(fx) || sum(fx, pl, sizeof pl)) patience = 600; if (stops(fx, talking || pausedAt)) patience = 450; /* a whole command runs soon, an unfinished sentence gets time */ field.stringValue = r; } }
+  if (state == BOX && s.length && !(typedAt && now() - typedAt < 5000) && ![s isEqual:raw]) { raw = s; if ([self take_in:s]) heardAt = now(); }
   if (end) { gen++; job = nil; [self rest]; if (state == WAKE && s.length > 0) return; }
 }
 // The Mac's own microphone, also with earphones in: those would drop to telephone sound. 0 when there is none.
@@ -275,14 +291,14 @@ static CFStringRef ownmicrophone(void) {
   AudioStreamBasicDescription f = {RATE, kAudioFormatLinearPCM, kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, 4, 1, 4, 1, 32, 0}; OSStatus e = AudioQueueNewInput(&f, heardsome, (__bridge void *)self, 0, 0, 0, &eng);
   char mc[20]; conf("mic", mc, sizeof mc); CFStringRef u = strcasecmp(mc, "system") && !ownbad ? ownmicrophone() : 0; ownmic = NO; if (u) { if (!e) ownmic = !AudioQueueSetProperty(eng, kAudioQueueProperty_CurrentDevice, &u, sizeof u); CFRelease(u); }
   for (int i = 0; !e && i < 3; i++) { AudioQueueBufferRef b; if (!(e = AudioQueueAllocateBuffer(eng, RATE / 10 * sizeof(float), &b))) AudioQueueEnqueueBuffer(eng, b, 0, 0); }
-  if (!e) e = AudioQueueStart(eng, 0); if (e) { logline("voice: the microphone did not start (%d)", (int)e); if (eng) AudioQueueDispose(eng, true); eng = 0; return NO; } openedAt = alive = soundful = now(); return YES;
+  if (!e) e = AudioQueueStart(eng, 0); if (e) { logline("voice: the microphone did not start (%d)", (int)e); if (eng) AudioQueueDispose(eng, true); eng = 0; return NO; } openedAt = alive = soundful = now(); two = twoears(); return YES;
 }
 - (void)allowed:(void (^)(void))then no:(void (^)(void))no {
   Class R = lazy(@"SFSpeechRecognizer"); SFSpeechRecognizerAuthorizationStatus s = (SFSpeechRecognizerAuthorizationStatus)[(id)R authorizationStatus]; if (s == SFSpeechRecognizerAuthorizationStatusAuthorized) { then(); return; } if (s != SFSpeechRecognizerAuthorizationStatusNotDetermined) { no(); return; }
   [R requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus a) { MAIN(if (a == SFSpeechRecognizerAuthorizationStatusAuthorized) then(); else no();) }];
 }
-- (void)leave { if (state != BOX) return; [self cancel:NO]; goon(); heard = @""; typedAt = 0; field.stringValue = @""; [self release_keys]; if (confis("ear", "off")) { state = ASLEEP; [self deaf]; } else { state = WAKE; [self cut]; } if (!queued) dispatch_async(dispatch_get_global_queue(0, 0), ^{ brain_fresh(0); }); }
-- (void)listen { if (state == BOX) return; state = BOX; if (confis("voice", "off")) open = YES; /* she answers in text, so it has to be seen */ [self front:YES]; MAIN(speak("")); field.stringValue = @""; heard = @""; typedAt = 0; dispatch_async(dispatch_get_global_queue(0, 0), ^{ brain_warm(); });
+- (void)leave { if (state != BOX) return; [self cancel:NO]; words_close(); goon(); heard = raw = @""; typedAt = 0; field.stringValue = @""; [self release_keys]; if (confis("ear", "off")) { state = ASLEEP; [self deaf]; } else { state = WAKE; [self cut]; } if (!queued) dispatch_async(dispatch_get_global_queue(0, 0), ^{ brain_fresh(0); }); }
+- (void)listen { if (state == BOX) return; state = BOX; if (confis("voice", "off")) open = YES; /* she answers in text, so it has to be seen */ [self front:YES]; MAIN(speak("")); field.stringValue = @""; heard = raw = @""; checking = NO; typedAt = 0; dispatch_async(dispatch_get_global_queue(0, 0), ^{ brain_warm(); }); if ((two = twoears())) words_open();
   if (confis("ear", "off") && confis("voice", "off")) return;      // and the microphone is left alone
   [self allowed:^{ if (state == BOX && [self hear]) [self cancel:YES]; else if (state == BOX) { [self reveal]; [self card:@"I cannot reach the microphone. You can type instead." kind:BAD]; } } no:^{ [self reveal]; [self card:@"Voice needs Speech Recognition: System Settings, Privacy & Security. You can type instead." kind:BAD]; }]; }
 - (void)ear { if (confis("ear", "off")) return; Class R = lazy(@"SFSpeechRecognizer"); if ((SFSpeechRecognizerAuthorizationStatus)[(id)R authorizationStatus] != SFSpeechRecognizerAuthorizationStatusAuthorized) return; if (state == ASLEEP) state = WAKE; if (![self hear]) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (state != ASLEEP && !self->eng) [self ear]; }); }
@@ -317,7 +333,7 @@ int ask_person(const char *q) { @autoreleasepool {     // the alert, or a spoken
   for (double end = now() + 60000; n && !e && now() < end;) { if (!CFUserNotificationReceiveResponse(n, .15, &r)) { yes = (r & 3) == kCFUserNotificationAlternateResponse; break; } if (answer) { yes = answer == 1; CFUserNotificationCancel(n); break; } }
   if (n) CFRelease(n); asking = NO; return yes;
 } }
-void voice_doctor(void) { @autoreleasepool { Class R = lazy(@"SFSpeechRecognizer"); SFSpeechRecognizer *r = [[R alloc] initWithLocale:NSLocale.currentLocale]; printf("Speech for %s: %s\n", NSLocale.currentLocale.localeIdentifier.UTF8String, !r ? "not supported" : r.supportsOnDeviceRecognition ? "understood on this Mac" : "sent to Apple to be understood (this Mac has no on-device model for it)"); char v[80]; conf("voice", v, sizeof v); if ((!*v || !strcasecmp(v, "own")) && deck_there()) { puts("Voice: our own, made on this Mac"); return; } AVSpeechSynthesisVoice *b = bestvoice(v) ?: bestvoice(""); printf("Voice: %s (%s)\n", b.name.UTF8String, b.quality == 3 ? "premium" : b.quality == 2 ? "enhanced" : "basic, a better one can be downloaded"); } }
+void voice_doctor(void) { @autoreleasepool { Class R = lazy(@"SFSpeechRecognizer"); SFSpeechRecognizer *r = [[R alloc] initWithLocale:NSLocale.currentLocale]; printf("Speech for %s: %s\n", NSLocale.currentLocale.localeIdentifier.UTF8String, !r ? "not supported" : r.supportsOnDeviceRecognition ? "understood on this Mac" : "sent to Apple to be understood (this Mac has no on-device model for it)"); printf("Second ear: %s\n", words_there() ? "there, hears every sentence again" : "not there, bash ear.sh fetches it"); char v[80]; conf("voice", v, sizeof v); if ((!*v || !strcasecmp(v, "own")) && deck_there()) { puts("Voice: our own, made on this Mac"); return; } AVSpeechSynthesisVoice *b = bestvoice(v) ?: bestvoice(""); printf("Voice: %s (%s)\n", b.name.UTF8String, b.quality == 3 ? "premium" : b.quality == 2 ? "enhanced" : "basic, a better one can be downloaded"); } }
 static OSStatus hotkey(EventHandlerCallRef a, EventRef b, void *c) { [me hot]; return 0; }
 static void permit(void) { if (!trusted()) AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES}); }      // asking is what puts flyhigh in the list in System Settings
 int app(void) { @autoreleasepool {

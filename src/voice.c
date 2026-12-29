@@ -5,12 +5,15 @@
 #include "core.h"
 #include <AudioToolbox/AudioToolbox.h>
 #include <dlfcn.h>
+#include <dispatch/dispatch.h>
 #include <fcntl.h>
 #include <mach-o/dyld.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdatomic.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,10 +30,14 @@ typedef struct { const float *p; int n, rate; } Sound;
 static volatile sig_atomic_t skip; static void onskip(int s) { skip = 1; }
 static int put(const void *p, size_t n) { for (const char *c = p; n;) { ssize_t w = write(1, c, n); if (w <= 0) return 0; c += w; n -= w; } return 1; }
 static void *engine; static const Sound *(*make)(const void *, const char *, int, float); static void (*done)(const Sound *);
+static void *library(void) {      // the engine, next to the voice or, without a voice, next to the ear
+  static const char *const at[] = {"voice", "ear"}; for (int i = 0; i < 2; i++) { char a[700], b[40]; snprintf(b, sizeof b, "%s/libonnxruntime.dylib", at[i]); snprintf(a, sizeof a, "%s", path(b)); if (access(a, R_OK) || !dlopen(a, RTLD_NOW)) continue; snprintf(b, sizeof b, "%s/libsherpa-onnx-c-api.dylib", at[i]); void *h = dlopen(path(b), RTLD_NOW); if (h) return h; }
+  return 0;
+}
 static int load(void) {
-  char lib[2][700], f[3][700]; snprintf(lib[0], 700, "%s", path("voice/libonnxruntime.dylib")); snprintf(lib[1], 700, "%s", path("voice/libsherpa-onnx-c-api.dylib"));
+  char f[3][700];
   snprintf(f[0], 700, "%s", path("voice/voice.onnx")); snprintf(f[1], 700, "%s", path("voice/tokens.txt")); snprintf(f[2], 700, "%s", path("voice/espeak-ng-data"));
-  void *h = dlopen(lib[0], RTLD_NOW) ? dlopen(lib[1], RTLD_NOW) : 0; if (!h) { fprintf(stderr, "voice: %s\n", dlerror()); return 2; }
+  void *h = library(); if (!h) return 2;
   const void *(*create)(const Setup *) = dlsym(h, "SherpaOnnxCreateOfflineTts"); make = dlsym(h, "SherpaOnnxOfflineTtsGenerate"); done = dlsym(h, "SherpaOnnxDestroyOfflineTtsGeneratedAudio");
   if (!create || !make || !done) return 2;
   Setup s = {.vits = {.model = f[0], .lexicon = "", .tokens = f[1], .data = f[2], .noise = .667, .noisew = .8, .length = 1, .dict = ""}, .threads = 2, .provider = "cpu", .fsts = "", .sentences = 1, .fars = "", .silence = .2};
@@ -47,6 +54,24 @@ int voice_kid(void) {
       Head hd = {id, a->n, a->rate}; int ok = a->n <= 0 || (put(&hd, sizeof hd) && put(a->p, a->n * sizeof(float))); done(a); if (!ok) return 0;
     }
     Head end = {id, 0, 0}; if (!put(&end, sizeof end)) return 0;
+  }
+  _exit(0);
+}
+
+// ---- the second ear: "flyhigh words" hears a whole sentence again with a small model (Peel Listen 1) and writes it down.
+// In: how many samples, how long the names are, the names, the sound. Out: how long the text is, the text.
+typedef struct { int rate, dim; const char *enc, *dec, *join; void *a[9]; const char *tokens; int threads, debug; const char *provider, *type, *unit, *bpe; void *b[47]; const char *method; int paths; const char *file; float score; void *c[6]; } Ear;
+_Static_assert(sizeof(Ear) == 608 && offsetof(Ear, tokens) == 104 && offsetof(Ear, method) == 528 && offsetof(Ear, score) == 552, "the layout of sherpa-onnx 1.13.8");
+static int all(int fd, void *p, size_t n);
+int words_kid(void) {
+  void *h = library(); if (!h) return 2; char f[6][720]; static const char *const n[] = {"encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt", "bpe.vocab", "low-memory.cfg"}; for (int i = 0; i < 6; i++) { char b[40]; snprintf(b, sizeof b, "ear/%s", n[i]); snprintf(f[i], 720, "%s%s", i == 5 ? "cpu:" : "", path(b)); }
+  void *(*create)(const Ear *) = dlsym(h, "SherpaOnnxCreateOfflineRecognizer"), *(*stream)(void *, const char *) = dlsym(h, "SherpaOnnxCreateOfflineStreamWithHotwords"); void (*feed)(void *, int, const float *, int) = dlsym(h, "SherpaOnnxAcceptWaveformOffline"), (*decode)(void *, void *) = dlsym(h, "SherpaOnnxDecodeOfflineStream"), (*drop)(void *) = dlsym(h, "SherpaOnnxDestroyOfflineStream"), (*dropped)(void *) = dlsym(h, "SherpaOnnxDestroyOfflineRecognizerResult"); char **(*result)(void *) = dlsym(h, "SherpaOnnxGetOfflineStreamResult");
+  if (!create || !stream || !feed || !decode || !drop || !dropped || !result) return 2;
+  Ear e = {.rate = 16000, .dim = 80, .enc = f[0], .dec = f[1], .join = f[2], .tokens = f[3], .threads = 2, .provider = f[5], .type = "transducer", .unit = "bpe", .bpe = f[4], .method = "modified_beam_search", .paths = 4, .score = 1.5};
+  void *r = create(&e); if (!r) return 3; signal(SIGPIPE, SIG_DFL);
+  for (int k[2]; all(0, k, sizeof k) && k[0] > 0 && k[0] <= 16000 * 30 && k[1] >= 0 && k[1] < 8000;) {
+    char hot[8000]; float *p = malloc(k[0] * sizeof *p); if (!p || !all(0, hot, k[1]) || !all(0, p, k[0] * sizeof *p)) break; hot[k[1]] = 0;
+    void *s = stream(r, hot); if (!s) break; feed(s, 16000, p, k[0]); decode(r, s); char **t = result(s); int l = t && *t ? (int)strlen(*t) : 0; int ok = put(&l, sizeof l) && put(l ? *t : "", l); if (t) dropped(t); drop(s); free(p); if (!ok) break;
   }
   _exit(0);
 }
@@ -94,13 +119,16 @@ static void *reader(void *a) {
   if (lost) { logline("voice: the helper ended (%d)", st); tell(DECK_LOST); } return 0;
 }
 int deck_there(void) { return broken < 2 && !access(path("voice/voice.onnx"), R_OK) && !access(path("voice/libsherpa-onnx-c-api.dylib"), R_OK); }
-int deck_open(void (*t)(int)) {
-  tell = t; if (kid) return 1; if (!deck_there()) return 0; char me[1024]; uint32_t n = sizeof me; if (_NSGetExecutablePath(me, &n)) return 0;
+static pid_t helper(const char *what, int *up, int *down) {      // this program again, with a pipe each way
+  char me[1024]; uint32_t n = sizeof me; if (_NSGetExecutablePath(me, &n)) return 0;
   int in[2], back[2]; if (pipe(in)) return 0; if (pipe(back)) { close(in[0]); close(in[1]); return 0; } fcntl(in[1], F_SETFD, FD_CLOEXEC); fcntl(back[0], F_SETFD, FD_CLOEXEC);
   posix_spawn_file_actions_t f; posix_spawnattr_t at; posix_spawn_file_actions_init(&f); posix_spawnattr_init(&at); posix_spawnattr_setflags(&at, POSIX_SPAWN_CLOEXEC_DEFAULT); posix_spawn_file_actions_adddup2(&f, in[0], 0); posix_spawn_file_actions_adddup2(&f, back[1], 1); posix_spawn_file_actions_addopen(&f, 2, "/dev/null", O_WRONLY, 0);
-  pid_t p = 0; int e = posix_spawn(&p, me, &f, &at, (char *[]){"flyhigh", "voice", 0}, environ); posix_spawn_file_actions_destroy(&f); posix_spawnattr_destroy(&at); close(in[0]); close(back[1]);
-  if (e) { close(in[1]); close(back[0]); return 0; }
-  pthread_mutex_lock(&lk); kid = p; to = in[1]; pthread_mutex_unlock(&lk); Line *l = malloc(sizeof *l); *l = (Line){back[0], p}; pthread_t th; pthread_create(&th, 0, reader, l); pthread_detach(th); return 1;
+  pid_t p = 0; int e = posix_spawn(&p, me, &f, &at, (char *[]){"flyhigh", (char *)what, 0}, environ); posix_spawn_file_actions_destroy(&f); posix_spawnattr_destroy(&at); close(in[0]); close(back[1]);
+  if (e) { close(in[1]); close(back[0]); return 0; } *up = in[1]; *down = back[0]; return p;
+}
+int deck_open(void (*t)(int)) {
+  tell = t; if (kid) return 1; if (!deck_there()) return 0; int up, down; pid_t p = helper("voice", &up, &down); if (!p) return 0;
+  pthread_mutex_lock(&lk); kid = p; to = up; pthread_mutex_unlock(&lk); Line *l = malloc(sizeof *l); *l = (Line){down, p}; pthread_t th; pthread_create(&th, 0, reader, l); pthread_detach(th); return 1;
 }
 int deck_say(const char *s, float speed, float volume) {
   char l[2000]; int n = snprintf(l, sizeof l, "%d %.2f %s", id + 1, speed, s); if (n > (int)sizeof l - 2) n = sizeof l - 2; for (int i = 0; i < n; i++) if (l[i] == '\n' || l[i] == '\r') l[i] = ' '; l[n++] = '\n';
@@ -118,4 +146,19 @@ const char *deck_clip(int kind, float speed, float volume, void (*t)(int)) {
   for (int again = 1, tries = 0; again && tries < 50; tries++) { i = arc4random_uniform(n); again = 0; for (int k = 0; k < 4; k++) again |= lately[kind][k] == i + 1; } lately[kind][at[kind]++ % 4] = i + 1;
   char f[700]; FILE *o = fopen(clipfile(LINES[kind][i], speed, f, sizeof f), "r"); if (!o) return 0; static int16_t v[22050 * 6]; int32_t r = 0; size_t m = fread(&r, 4, 1, o) == 1 ? fread(v, 2, sizeof v / 2, o) : 0; fclose(o); if (!m || r < 8000 || r > 48000) return 0;
   float *p = malloc(m * sizeof *p); if (!p) return 0; for (size_t x = 0; x < m; x++) p[x] = v[x] / 32768.f; tell = t; pthread_mutex_lock(&lk); loudness = volume; Head h = {live, (int)m, r}; play(&h, p); pthread_mutex_unlock(&lk); free(p); return LINES[kind][i];
+}
+
+// ---- asking the second ear. One thing at a time, on a line of its own, so nothing ever waits for it
+static atomic_int earpid; static int eup = -1, edown = -1, ebad; static dispatch_queue_t line(void) { static dispatch_queue_t q; static dispatch_once_t o; dispatch_once(&o, ^{ q = dispatch_queue_create("words", DISPATCH_QUEUE_SERIAL); }); return q; }
+static void earend(void) { pid_t p = atomic_exchange(&earpid, 0); if (!p) return; kill(p, SIGKILL); close(eup); close(edown); eup = edown = -1; waitpid(p, 0, 0); }
+int words_there(void) { return !access(path("ear/encoder.onnx"), R_OK) && (!access(path("ear/libsherpa-onnx-c-api.dylib"), R_OK) || !access(path("voice/libsherpa-onnx-c-api.dylib"), R_OK)); }
+void words_open(void) { dispatch_async(line(), ^{ if (!atomic_load(&earpid) && ebad < 2 && words_there()) atomic_store(&earpid, helper("words", &eup, &edown)); }); }
+void words_close(void) { dispatch_async(line(), ^{ earend(); }); }
+// The sound is copied. What comes back is given on that line; nothing comes back when it failed
+void words_ask(const float *p, int n, const char *names, void (^got)(const char *)) {
+  int k[2] = {n, (int)strlen(names)}; size_t z = sizeof k + k[1] + n * sizeof *p; char *b = malloc(z); if (!b) return; memcpy(b, k, sizeof k); memcpy(b + sizeof k, names, k[1]); memcpy(b + sizeof k + k[1], p, n * sizeof *p);
+  dispatch_async(line(), ^{
+    if (atomic_load(&earpid)) { size_t d = 0; while (d < z) { ssize_t w = write(eup, b + d, z - d); if (w <= 0) break; d += w; }
+      int l = -1; char t[4000]; struct pollfd w = {edown, POLLIN, 0}; if (d == z && poll(&w, 1, 10000) == 1 && all(edown, &l, sizeof l) && l >= 0 && l < (int)sizeof t && all(edown, t, l)) { t[l] = 0; got(t); } else { ebad++; logline("ear: the second one did not answer"); earend(); } }
+    free(b); });
 }

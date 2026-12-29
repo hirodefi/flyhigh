@@ -44,6 +44,8 @@ That's it.
 
 **Voice is optional.** Do you want flyhigh to talk to you in voice, or only text in response? Pick only text and you skip a 77 MB download. You can still speak or type to her, she just answers on the screen. Changed your mind? Same line as above, but end it with `| bash -s voice`
 
+**She mishears you?** Give her a second ear. It listens to your whole sentence again the moment you pause, takes about a tenth of a second, and everything stays on your Mac. In our test with 48 spoken commands the Mac alone got 28 fully right, with the second ear it was 44. With noise around it went from 8 to 38. Those were computer voices, so your numbers will be different. It's English only, 71 MB to download and around 110 MB more RAM on a call. Same line as above, but end it with `| bash -s ear`
+
 Something not working? Run `~/.local/bin/flyhigh doctor` and it tells you what's wrong.
 Want it gone? Same line as above, but end it with `| bash -s remove`
 
@@ -115,12 +117,14 @@ Got more than one brain? Give each a name like `fast url`, `fast key`, `fast mod
 
 ## Want to build it yourself?
 
-Run `xcode-select --install` once, then `./dev.sh` in this folder - it tests, builds and installs. For its own voice run `bash voice.sh`. How everything works is in [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
+Run `xcode-select --install` once, then `./dev.sh` in this folder - it tests, builds and installs. For its own voice run `bash voice.sh`, for the second ear `bash ear.sh`. How everything works is in [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
 
 Why C? We tried the same job in C and in Blood 0.0.25 on my Intel Mac. C took 0.29 to 0.31 seconds and 9 KB, Blood took 0.33 to 0.35 seconds and 130 KB. Just our own test, but that settled it for us.
 
 ## License
 
 Free for anything noncommercial. Change it, share it, build on it. Just two things stay in every copy - the name flyhigh, and that it was built by Hiro DXB. Full text in [LICENSE](LICENSE).
+
+The second ear is [Peel Listen 1](https://huggingface.co/BananaPeelLabs/peel-listen-1) by Banana Peel Labs (Apache 2.0), also downloaded separately.
 
 The voice is downloaded separately and has its own licenses: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0), [espeak-ng](https://github.com/espeak-ng/espeak-ng) (GPL 3) and a [Piper](https://github.com/rhasspy/piper) voice made from the [Hi-Fi-CAPTAIN](https://ast-astrec.nict.go.jp/en/release/hi-fi-captain/) recordings (CC BY-NC-SA 4.0).

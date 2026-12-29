@@ -159,5 +159,10 @@ int main(void) {
   reset(); put("button", "A", 0); srand(7); const char *w[] = {"click", "fill", "=", "#", "#1", "#-9", "key", "+", "\"", "A", " = ", "wait", "menu", ">", "\xff\xfe", "type", "say", "open", "\t"};
   for (int r = 0; r < 20000; r++) { reset(); put("button", "A", 0); for (int k = 0; k < 4; k++) for (int q = rand() % 12; q; q--) { strcat(script[k], w[rand() % 19]); strcat(script[k], rand() % 3 ? " " : "\n"); } go("junk"); }
   for (int i = 0; i < MAXI; i++) { s.n = i + 1; memset(s.it[i].name, 'x', 95); memset(s.it[i].value, 'y', 71); } assert(render(&s, o, sizeof o) == sizeof o - 1);
+  // two ears: the second one's words, except where the first knows better
+  { char b[200]; assert(second("Close this time", "close<cap> this tab<.>", b, sizeof b) && !strcmp(b, "Close this tab")); assert(second("What's on my screen", "what<cap> is on my screen<?>", b, sizeof b) && !strcmp(b, "What is on my screen"));
+    assert(!second("Volume 30", "volume<cap> thirty<.>", b, sizeof b)); assert(!second("open google.com", "open google dot com", b, sizeof b)); assert(second("Close it.", "close it<.>", b, sizeof b));
+    assert(!second("hey flyhigh open Notes", "hey flit high open notes", b, sizeof b)); assert(second("hey flyhigh open nodes", "hey fly high open notes", b, sizeof b)); assert(!second("open the budget window on the left", "open", b, sizeof b));
+    assert(!second("yes", "<.>", b, sizeof b)); assert(!second("yes", "", b, sizeof b)); assert(!second("flyhigh shut down", "flee high shot town", b, sizeof b)); assert(!second("a", "<cap", b, sizeof b)); char c[5]; second("abc", "abcdefghij", c, sizeof c); assert(strlen(c) == 4); }
   puts("all core checks passed");
 }

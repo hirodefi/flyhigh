@@ -651,3 +651,18 @@ size_t recollect(const char *all, const char *task, char *o, size_t n) {
     if (best < 0) break; took[r] = best; const char *t = strchr(at[best] + 2, '\t'); if (!t++) continue; time_t c = atol(at[best] + 2); struct tm tm; localtime_r(&c, &tm); char d[24]; strftime(d, sizeof d, "%d %b %H:%M", &tm); int l = (int)strcspn(t, "\n"); if (k + 380 < n) k += snprintf(o + k, n - k, "(%s) %.*s\n", d, l > 340 ? 340 : l, t); }
   return k;
 }
+
+// Two ears. The Mac's own writes while somebody talks; the second one hears the whole sentence again and is right more often.
+// Its words are taken, except where the first knows better: figures, addresses and the wake phrase. 1 when out holds the second one's.
+int second(const char *first, const char *t, char *out, size_t n) {
+  size_t k = 0, w = 0; int a = 0, b = 0; *out = 0;
+  for (; *t && k + 1 < n; t++) {
+    if (*t == '<') { if (!strncmp(t, "<cap>", 5)) out[w] = toupper((unsigned char)out[w]); const char *e = strchr(t, '>'); if (!e) break; t = e; continue; }
+    if (*t == ' ') { if (k && out[k - 1] != ' ') { out[k++] = ' '; w = k; } } else out[k++] = *t; out[k] = 0;
+  }
+  while (k && out[k - 1] == ' ') k--; out[k] = 0; if (!k) return 0;
+  for (const char *p = first; *p; p++) if (isdigit((unsigned char)*p) || *p == '@' || (*p == '.' && isalnum((unsigned char)p[1]))) return 0;
+  for (const char *p = first; *p; p++) a += *p == ' '; for (const char *p = out; *p; p++) b += *p == ' ';
+  if ((b + 1) * 2 < a + 1 || b > a * 2 + 3) return 0;      // it lost half, or made something up
+  return !(wake(first) && !wake(out)) && !(shutoff(first) && !shutoff(out));
+}
